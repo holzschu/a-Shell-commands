@@ -1,0 +1,70 @@
+--- a/src/replacer/mod.rs
++++ b/src/replacer/mod.rs
+@@ -177,16 +177,23 @@
+     }
+ 
+     pub(crate) fn replace_file(&self, path: &Path) -> Result<()> {
++        #[cfg(not(target_os = "wasi"))]
+         use memmap2::{Mmap, MmapMut};
++        #[cfg(not(target_os = "wasi"))]
+         use std::ops::DerefMut;
+ 
+         if Self::check_not_empty(File::open(path)?).is_err() {
+             return Ok(());
+         }
+ 
++        #[cfg(not(target_os = "wasi"))]
+         let source = File::open(path)?;
++        #[cfg(not(target_os = "wasi"))]
+         let meta = fs::metadata(path)?;
++        #[cfg(not(target_os = "wasi"))]
+         let mmap_source = unsafe { Mmap::map(&source)? };
++        #[cfg(target_os = "wasi")]
++        let mmap_source = fs::read(path)?;
+         let replaced = self.replace(&mmap_source);
+ 
+         let target = tempfile::NamedTempFile::new_in(
+@@ -195,15 +202,26 @@
+         )?;
+         let file = target.as_file();
+         file.set_len(replaced.len() as u64)?;
++        #[cfg(not(target_os = "wasi"))]
+         file.set_permissions(meta.permissions())?;
+ 
+         if !replaced.is_empty() {
+-            let mut mmap_target = unsafe { MmapMut::map_mut(file)? };
+-            mmap_target.deref_mut().write_all(&replaced)?;
+-            mmap_target.flush_async()?;
++            #[cfg(not(target_os = "wasi"))]
++            {
++                let mut mmap_target = unsafe { MmapMut::map_mut(file)? };
++                mmap_target.deref_mut().write_all(&replaced)?;
++                mmap_target.flush_async()?;
++            }
++            #[cfg(target_os = "wasi")]
++            {
++                let mut file = file;
++                file.write_all(&replaced)?;
++                file.sync_all()?;
++            }
+         }
+ 
+         drop(mmap_source);
++        #[cfg(not(target_os = "wasi"))]
+         drop(source);
+ 
+         target.persist(fs::canonicalize(path)?)?;
+--- a/src/input.rs
++++ b/src/input.rs
+@@ -74,8 +74,11 @@
+                     if Replacer::check_not_empty(File::open(path)?).is_err() {
+                         return Ok(());
+                     }
++                    #[cfg(not(target_os = "wasi"))]
+                     let file =
+                         unsafe { memmap2::Mmap::map(&File::open(path)?)? };
++                    #[cfg(target_os = "wasi")]
++                    let file = std::fs::read(path)?;
+                     if self.replacer.has_matches(&file) {
+                         if print_path {
+                             writeln!(
