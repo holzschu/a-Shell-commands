@@ -52,3 +52,11 @@ The GNU build uses `rust-pkg/gnulib-wasi.c` only in the package's private archiv
 ## Opt-in fork snapshot profile
 
 See the [fork-profile README](fork-profile/README.md) for the producer command, exception modes, and regression checks.
+
+## Zsh process preview
+
+The `ci/wasm-pkg-zsh` branch selects `rust-pkg/zsh.sh` in the existing WASM pkg workflow. It builds the pinned, unmodified Zsh and ncurses releases against `process-overlay-version`. Binaryen emulates C function-pointer casts before Asyncify so ZLE can call completion hooks with the WASM ABI; the indexed snapshot profile runs afterward. The catalog includes the license notices, not the upstream function trees. Build success only proves an artifact exists; do not publish a package until both process-aware engines pass. The installer provides `pkg remove zsh`; qualify removal in a disposable home before publishing.
+
+On Simulator, also run `dash accept-zsh-startup.sh wasm /absolute/path/to/zsh.wasm` and repeat with `wasmkit`, in separate fresh directories. Keep the app's `TERMINFO` directory available: the interactive terminfo lookup can exceed the WASI linker's default 64 KiB stack, and a fallback lookup without that preopen can hide the crash. This smoke test checks startup and does not qualify live ZLE editing or job control. Install `axe` and `gtimeout` on the Mac. With the Simulator's main app terminal focused and its WebView loaded, run `bash rust-pkg/accept-zsh-zle.sh SIMULATOR BUNDLE wasm ZSH.wasm RECEIPTS` and repeat with `wasmkit` in a fresh receipts directory. It edits a line with arrow and Backspace key events and checks the exact result, shell status, and stderr.
+
+Use `dash accept-zsh.sh wasm /absolute/path/to/zsh.wasm` from a fresh results directory on a process-aware a-Shell build. Repeat with `wasmkit` in a separate directory. The runner expects Zsh 5.9.2 and records stdout, stderr, and exit status for each `zsh -c` case, including exec replacement with a nonzero exit status. A desktop Zsh can check the fixture but cannot qualify either a-Shell engine. Interactive ZLE and foreground job control need a separate terminal check; this runner does not claim either.
