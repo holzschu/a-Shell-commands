@@ -16,8 +16,25 @@ rust_toolchain=$(<"$recipe/rust-toolchain-version")
 for path in "$catalog" "$work" "$overlay" "$sdk" "$wasm_opt" "$recipe"; do
   [[ $path = /* && $path != *[[:space:]]* ]] || { echo 'Use absolute working paths without whitespace' >&2; exit 2; }
 done
+if ! read -r sdk_version < "$sdk/VERSION" || [[ $sdk_version != 34.0 ]]; then
+  printf 'WASI SDK 34.0 is required (found %s)\n' "${sdk_version:-unknown}" >&2
+  exit 2
+fi
 [[ $overlay_commit =~ ^[a-f0-9]{40}$ ]]
 [[ $overlay_commit == "$(git -C "$overlay" rev-parse HEAD)" ]]
+overlay_status=$(git -C "$overlay" status --porcelain --untracked-files=all)
+if [[ -n $overlay_status ]]; then
+  echo 'The process overlay checkout must be clean' >&2
+  exit 2
+fi
+# CI has a second checkout outside rust-pkg; only rust-pkg supplies recipe inputs.
+recipe_status=$(git -C "$recipe" status --porcelain --untracked-files=all -- .)
+if ! git -C "$recipe" diff --quiet HEAD || [[ -n $recipe_status ]]; then
+  echo 'The package recipe checkout must be clean' >&2
+  exit 2
+fi
+recipe_commit=$(git -C "$recipe" rev-parse HEAD)
+rustc_version=$(rustup run "$rust_toolchain" rustc --version)
 "$wasm_opt" --version | grep -Eq '^wasm-opt version 133([[:space:]]|$)'
 
 zsh_version=5.9.2
@@ -70,7 +87,8 @@ cd "$work/shell"
 ac_cv_func_getrusage=no CPPFLAGS="$CPPFLAGS -I$work/terminal/include" CFLAGS="$CFLAGS -mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=true" \
   LDFLAGS="$LDFLAGS -Wl,--export-if-defined=__stack_pointer -L$work/terminal/lib" LIBS="$LIBS -lsetjmp" \
   "$source/configure" --host=wasm32-unknown-wasi --build="$(sh "$source/config.guess")" \
-    --disable-dynamic --disable-gdbm --disable-pcre --with-term-lib='tinfow ncursesw' > configure.out 2>&1 || { tail -80 configure.out >&2; exit 1; }
+    --disable-dynamic --disable-gdbm --disable-pcre --with-term-lib='tinfow ncursesw' \
+    --enable-fndir=/share/zsh/functions --disable-site-fndir --enable-scriptdir=/share/zsh/scripts > configure.out 2>&1 || { tail -80 configure.out >&2; exit 1; }
 # Zsh's signames generator invokes CPP directly without CPPFLAGS.
 make -k -j2 CPP="$CC -E ${flags[*]}" > make.log 2>&1 || { grep -E 'error:|Error|undefined symbol' make.log >&2; exit 1; }
 
@@ -82,14 +100,29 @@ make -k -j2 CPP="$CC -E ${flags[*]}" > make.log 2>&1 || { grep -E 'error:|Error|
 CARGO_TARGET_DIR="$work/fork-profile-target" rustup run "$rust_toolchain" cargo run --locked --release \
   --manifest-path "$recipe/fork-profile/Cargo.toml" -- --numeric-eh "$work/zsh.asyncified.wasm" "$work/zsh.wasm"
 
-# Retain notices and recipe, not upstream completion or shell function files.
+# Stage the uncompiled functions and completions selected by upstream's install.
+make install.fns DESTDIR="$work/data" > install-fns.log 2>&1 || { tail -80 install-fns.log >&2; exit 1; }
+share=$work/data/share/zsh
+for function in compinit add-zsh-hook colors is-at-least vcs_info _darcs; do
+    test -s "$share/functions/$function"
+done
+# _darcs is distributed as source, separately from the Zsh binary.
+cmp "$source/Completion/Unix/Command/_darcs" "$share/functions/_darcs"
+curl -fLSs https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt -o "$share/GPL-2.0.txt"
+printf '%s  %s\n' edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6 "$share/GPL-2.0.txt" | shasum -a 256 -c -
+cp "$source/LICENCE" "$share/LICENCE.zsh"
+cp "$term_source/COPYING" "$share/COPYING.ncurses"
+cp "$(git -C "$overlay" rev-parse --show-toplevel)/LICENSE" "$share/LICENSE.ashell"
 mkdir -p "$catalog/sources"
-cp "$source/LICENCE" "$catalog/sources/LICENCE.zsh"
-cp "$term_source/COPYING" "$catalog/sources/COPYING.ncurses"
-cp "$(git -C "$overlay" rev-parse --show-toplevel)/LICENSE" "$catalog/sources/LICENSE.ashell"
-cp "$recipe/zsh.sh" "$catalog/sources/"
+cp "$share/"{LICENCE.zsh,COPYING.ncurses,LICENSE.ashell} "$catalog/sources/"
+cp "$recipe/"{zsh.sh,zsh-launcher.sh} "$catalog/sources/"
+launcher_sha=$(shasum -a 256 "$recipe/zsh-launcher.sh" | awk '{print $1}')
 jq -n --arg version "$zsh_version" --arg url "$zsh_url" --arg sha "$zsh_sha" \
   --arg nversion "$ncurses_version" --arg nurl "$ncurses_url" --arg nsha "$ncurses_sha" --arg overlay "$overlay_commit" \
-  '{source:"Zsh",version:$version,source_url:$url,archive_sha256:$sha,overlay_commit:$overlay,wasi_sdk:34,binaryen:133,
+  --arg sdk "$sdk_version" --arg recipe "$recipe_commit" --arg toolchain "$rust_toolchain" \
+  --arg rustc "$rustc_version" --arg launcher "$launcher_sha" \
+  '{source:"Zsh",version:$version,source_url:$url,archive_sha256:$sha,overlay_commit:$overlay,wasi_sdk:$sdk,binaryen:133,
+    recipe_commit:$recipe,rust_toolchain:$toolchain,rustc:$rustc,launcher_sha256:$launcher,
     ncurses:{version:$nversion,source_url:$nurl,archive_sha256:$nsha}}' > "$work/provenance.json"
-uv run "$recipe/build.py" pack-wasm "$work/zsh.wasm" --name zsh --source "$catalog" --provenance "$work/provenance.json"
+uv run "$recipe/build.py" pack-wasm "$work/zsh.wasm" --name zsh --source "$catalog" --provenance "$work/provenance.json" \
+  --data-tree "$share" --launcher "$recipe/zsh-launcher.sh"

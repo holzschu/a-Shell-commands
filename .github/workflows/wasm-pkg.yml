@@ -110,7 +110,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/catalog"
           file artifacts/*.wasm
-          jq -r '"\(.sha256)  artifacts/\(.sha256).wasm"' receipts/*.json | sha256sum --check
+          jq -r '"\(.sha256)  artifacts/\(.sha256).wasm", (select(.data_sha256) | "\(.data_sha256)  artifacts/\(.data_sha256).tar.gz")' receipts/*.json | sha256sum --check
           {
             printf '| Package | Bytes | SHA-256 |\n| --- | ---: | --- |\n'
             for receipt in receipts/*.json; do
@@ -119,6 +119,11 @@ jobs:
               bytes=$(wc -c < "artifacts/$digest.wasm")
               test "$bytes" -eq "$(jq -r .bytes "$receipt")"
               printf '| %s | %s | %s |\n' "$package" "$bytes" "$digest"
+              if digest=$(jq -er .data_sha256 "$receipt"); then
+                bytes=$(wc -c < "artifacts/$digest.tar.gz")
+                test "$bytes" -eq "$(jq -r .data_bytes "$receipt")"
+                printf '| %s data | %s | %s |\n' "$package" "$bytes" "$digest"
+              fi
             done
           } | tee "$GITHUB_STEP_SUMMARY"
       - name: Upload pkg catalog
