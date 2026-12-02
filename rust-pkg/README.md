@@ -49,6 +49,8 @@ The GNU build uses `rust-pkg/gnulib-wasi.c` only in the package's private archiv
 
 `build.py pack-wasm MODULE --name NAME --source CATALOG --provenance PINS.json` takes a prebuilt core module and appends it to the same catalog. It computes SHA-256 and size itself. Optional `--data-tree DIRECTORY` adds a separately hashed archive installed under `~/Documents/share/NAME`; `--launcher FILE` supplies a package-specific launcher. The installer refuses to overwrite an unrelated data directory and `pkg remove NAME` removes only the installed package's marked data tree. The provenance object records build inputs, not evidence of runtime behavior.
 
+`build.py pack-data DIRECTORY --name NAME --source CATALOG --provenance PINS.json` uses the same archive and installer for packages with no executable or launcher. The private Zsh catalog includes the [optional interactive kit](zsh-kit.md), which is installed separately from Zsh and its completion data.
+
 ## Opt-in fork snapshot profile
 
 See the [fork-profile README](fork-profile/README.md) for the producer command, exception modes, and regression checks.

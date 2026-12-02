@@ -100,6 +100,7 @@ jobs:
         run: |
           bash rust-pkg/zsh.sh "$RUNNER_TEMP/catalog" "$RUNNER_TEMP/zsh-build" \
             "$GITHUB_WORKSPACE/process-overlay/wasm-process" "$OVERLAY_COMMIT"
+          bash rust-pkg/zsh-kit.sh "$RUNNER_TEMP/catalog" "$RUNNER_TEMP/zsh-build"
       - name: Build catalog
         if: env.GNU_CATALOG != 'true' && env.ZSH_CATALOG != 'true'
         id: build
@@ -110,15 +111,16 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/catalog"
           file artifacts/*.wasm
-          jq -r '"\(.sha256)  artifacts/\(.sha256).wasm", (select(.data_sha256) | "\(.data_sha256)  artifacts/\(.data_sha256).tar.gz")' receipts/*.json | sha256sum --check
+          jq -r '(select(.sha256) | "\(.sha256)  artifacts/\(.sha256).wasm"), (select(.data_sha256) | "\(.data_sha256)  artifacts/\(.data_sha256).tar.gz")' receipts/*.json | sha256sum --check
           {
             printf '| Package | Bytes | SHA-256 |\n| --- | ---: | --- |\n'
             for receipt in receipts/*.json; do
               package=$(basename "$receipt" .json)
-              digest=$(jq -r .sha256 "$receipt")
-              bytes=$(wc -c < "artifacts/$digest.wasm")
-              test "$bytes" -eq "$(jq -r .bytes "$receipt")"
-              printf '| %s | %s | %s |\n' "$package" "$bytes" "$digest"
+              if digest=$(jq -er .sha256 "$receipt"); then
+                bytes=$(wc -c < "artifacts/$digest.wasm")
+                test "$bytes" -eq "$(jq -r .bytes "$receipt")"
+                printf '| %s | %s | %s |\n' "$package" "$bytes" "$digest"
+              fi
               if digest=$(jq -er .data_sha256 "$receipt"); then
                 bytes=$(wc -c < "artifacts/$digest.tar.gz")
                 test "$bytes" -eq "$(jq -r .data_bytes "$receipt")"
