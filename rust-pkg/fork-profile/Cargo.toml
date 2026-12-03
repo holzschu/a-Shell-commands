@@ -1,0 +1,9 @@
+[package]
+name = "ashell-fork-profile"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+wasm-encoder = "=0.258.3"
+wasmparser = "=0.258.3"
