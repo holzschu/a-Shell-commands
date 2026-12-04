@@ -31,7 +31,7 @@ done
 
 echo "Installing $name"
 mkdir -p "$bin" "$receipts"
-stage="$HOME/tmp/$name.download.$$"
+stage="$TMPDIR/$name.download.$$"
 while [ -e "$stage" ] || [ -L "$stage" ]; do
     stage="$stage.next"
 done

@@ -4,9 +4,9 @@
 packagename=${0##*/}
 
 # download archive:
-curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename.tar.gz -o ~/tmp/$packagename.tar.gz --create-dirs --silent
-cd ~/tmp
-tar -xzf ~/tmp/$packagename.tar.gz
+curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename.tar.gz -o $TMPDIR/$packagename.tar.gz --create-dirs --silent
+cd $TMPDIR
+tar -xzf $TMPDIR/$packagename.tar.gz
 mkdir -p ~/Documents/bin
 mv graphviz_install/bin/* ~/Documents/bin
 mkdir -p ~/Library/man/man1

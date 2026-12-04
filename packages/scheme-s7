@@ -1,10 +1,10 @@
 #! /bin/sh
 # download command:
-curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/s7.tar.gz -o ~/tmp/s7.tar.gz --create-dirs --silent
+curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/s7.tar.gz -o $TMPDIR/s7.tar.gz --create-dirs --silent
 
 mkdir -p ~/Library/share
 cd ~/Library/share
-tar -xzf ~/tmp/s7.tar.gz
+tar -xzf $TMPDIR/s7.tar.gz
 mkdir -p ~/Documents/bin
 mv s7/repl ~/Documents/bin
 

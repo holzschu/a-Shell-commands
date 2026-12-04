@@ -27,15 +27,15 @@ then
 fi
 # download archive:
 echo "Downloading the texlive-2026 distribution: (this may take a while)"
-curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/texlive_2026.tar.gz -o ~/tmp/texlive.tar.gz --create-dirs 
+curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/texlive_2026.tar.gz -o $TMPDIR/texlive.tar.gz --create-dirs 
 echo "Downloading done, unpacking:"
 
 mkdir -p ~/Library/texlive
 cd  ~/Library/texlive
-tar -xzf ~/tmp/texlive.tar.gz 
+tar -xzf $TMPDIR/texlive.tar.gz 
 cd -
 
-rm ~/tmp/texlive.tar.gz
+rm $TMPDIR/texlive.tar.gz
 echo "Done, updating command list"
 # update commands list:
 updateCommands
