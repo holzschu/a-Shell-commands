@@ -30,7 +30,8 @@ done
 
 echo "Installing $name"
 mkdir -p "$bin" "$receipts"
-stage="$HOME/tmp/$name.download.$$"
+# Keep staging in the writable Documents container beside the installed guest.
+stage="$bin/.$name.download.$$"
 while [ -e "$stage" ] || [ -L "$stage" ]; do
     stage="$stage.next"
 done
