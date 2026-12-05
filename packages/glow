@@ -14,8 +14,7 @@ minor=${rest%%.*}
 revision=${rest#*.}
 
 # Darwin 23 is iOS 17
-if [ $major -le 23 ]
-then
+if [ $major -le 23 ]; then
 	# iOS 15 to 17: wasmkit is not available. It might work with wasm
 	# We're more likely to get a "Maximum call stack size exceeded"
 	mv $HOME/Documents/bin/glow.wasm $HOME/Documents/bin/glow
