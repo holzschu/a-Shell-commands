@@ -5,10 +5,28 @@ packagename=${0##*/}
 
 # download command:
 curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename -o ~/Documents/bin/$packagename.wasm --create-dirs --silent
+
+SYSVERSION=$(uname -r)
+
+major=${SYSVERSION%%.*}
+rest=${SYSVERSION#*.}
+minor=${rest%%.*}
+revision=${rest#*.}
+
+# Darwin 23 is iOS 17
+if [ $major -le 23 ]
+then
+	# iOS 15 to 17: wasmkit is not available. It might work with wasm
+	# We're more likely to get a "Maximum call stack size exceeded"
+	mv $HOME/Documents/bin/glow.wasm $HOME/Documents/bin/glow
+else
+	# iOS 18 to 27: to be sure, we run with wasmkit
 cat << 'EOF' > ~/Documents/bin/$packagename
 #!/bin/sh
 wasmkit $HOME/Documents/bin/glow.wasm "$@"
 EOF
+if 
+
 
 chmod +x ~/Documents/bin/$packagename
 # download man page
