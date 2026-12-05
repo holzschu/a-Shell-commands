@@ -25,7 +25,7 @@ cat << 'EOF' > ~/Documents/bin/$packagename
 #!/bin/sh
 wasmkit $HOME/Documents/bin/glow.wasm "$@"
 EOF
-if 
+fi 
 
 
 chmod +x ~/Documents/bin/$packagename
