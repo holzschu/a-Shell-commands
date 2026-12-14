@@ -28,7 +28,11 @@ int __wrap_chmod(const char *path, mode_t mode) {
     char *relative = buffer;
     // The process overlay resolves relative paths against the retained cwd.
     int dir = __wasilibc_find_relpath(path, &prefix, &relative, sizeof(buffer));
-    if (dir < 0) return -1;
+    if (dir < 0) {
+        // wasi-libc reports a short resolver buffer as ERANGE.
+        if (errno == ERANGE) errno = ENAMETOOLONG;
+        return -1;
+    }
     return permission_result(ashell_process_chmod_at(dir, relative, strlen(relative), mode));
 }
 

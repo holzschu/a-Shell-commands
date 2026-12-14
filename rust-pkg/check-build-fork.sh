@@ -45,12 +45,18 @@ sdk=$WASI_SDK_PATH/bin
 cat > "$work/main.c" <<'EOF'
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 int reexec_main(void);
 int main(int argc, char **argv) {
     if (argc != 2) return reexec_main();
+    char path[PATH_MAX + 1];
+    memset(path, 'x', PATH_MAX);
+    path[PATH_MAX] = 0;
+    if (chmod(path, 0600) != -1 || errno != ENAMETOOLONG) return 3;
     if (chmod(argv[1], 0600)) return 1;
     int fd = open(argv[1], O_RDWR);
     if (fd < 0 || fchmod(fd, 0640) || close(fd)) return 2;
