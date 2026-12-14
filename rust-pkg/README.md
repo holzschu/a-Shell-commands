@@ -41,9 +41,39 @@ uv run rust-pkg/build.py sd --version 1.0.0 --bin sd --name rust-sd --source /tm
 
 The sd patch replaces mmap with buffered I/O only on WASI and retains the original temporary-file replacement path. WASI Preview 1 lacks chmod: that replacement uses the host's default permissions, not the original file mode. WASI catalog entries target files, stdio and CPU workloads; do not infer network, process creation, or threading support from a successful compile.
 
+## Build a C command that forks
+
+From the repository root, run `bash rust-pkg/build-fork.sh tool.wasm tool.c`. The output must be new. The script accepts one or more C sources, WASI object files or static archives. Avoid input paths or file names starting with `@`, which Clang may read as response files. GNU Make uses the same script to link GNU `timeout` from the objects and libraries selected by Automake.
+
+### Set up once
+
+Set `WASI_SDK_PATH` to WASI SDK 34 and put Binaryen 133's `wasm-opt` on PATH or set `WASM_OPT` to its path. Install the Rust toolchain named in `rust-pkg/rust-toolchain-version` with rustup. The build reads the process library directly from the commit in `rust-pkg/process-overlay-version`. Set `ASHELL_SOURCE` to an a-Shell checkout containing that commit, or fetch it into the same directory the CI workflow uses.
+
+```sh
+git init process-overlay
+git -C process-overlay fetch --depth=1 https://github.com/demrom/a-shell.git "$(cat rust-pkg/process-overlay-version)"
+```
+
+### Try it
+
+```sh
+bash rust-pkg/build-fork.sh pipe.wasm rust-pkg/fork-profile/pipe.c
+```
+
+Copy `pipe.wasm` to a writable directory in an a-Shell integration build that supports indexed workers and the `ashell_v1` process imports. From that directory run the following.
+
+```sh
+chmod +x pipe.wasm
+wasmkit ./pipe.wasm
+```
+
+Expect `fork/exec pipe passed` and exit status 0. The child redirects stdout to a pipe and runs the same module again with `execv`. The parent checks the byte and the exit status from the replacement. This checks WASM-to-WASM execution. Launching a native command requires additional runtime support.
+
+Run `bash rust-pkg/check-build-fork.sh` with a host C compiler and `wasm-tools` installed. It checks the pipe with stdin and stdout closed, repeatable builds, output protection and imports. The build applies Asyncify and indexes the result for a fresh worker. Use this recipe when the child calls `exec` to run a WASM command after `fork`, as in the pipe example. It requires a reachable `fork` call and does not support WebAssembly exceptions or general POSIX `fork` semantics. Plain WASI Preview 1 lacks the process imports.
+
 ## GNU coreutils process preview
 
-The `ci/wasm-pkg-gnu-process` integration ref selects the GNU recipes. `process-overlay-version` pins the tested a-Shell integration commit that contains `wasm-process/`; qualify the upstream runtime pin before publishing this lane. It builds unmodified GNU coreutils 9.12 sources with pinned WASI SDK 34 and Binaryen 133 and uses the same catalog writer and installer as Rust. Catalog names are `gnu-ls`, `gnu-sort`, `gnu-env` and `gnu-timeout`. The GPL utilities stay in this artifact; none is bundled with the app or published in a release. The artifact's `sources/` directory contains the pinned upstream archive and COPYING, the exact BSD-licensed overlay and its LICENSE, and the build recipe. Roll back by running `pkg remove` for each installed name. Re-run with the same input and compare the catalog receipts and WASM bytes.
+The `ci/wasm-pkg-gnu-process` integration ref selects the GNU recipes. `process-overlay-version` pins the tested a-Shell integration commit that contains `wasm-process/`; qualify the upstream runtime pin before publishing this lane. It builds unmodified GNU coreutils 9.12 sources with pinned WASI SDK 34 and Binaryen 133 and uses the same catalog writer and installer as Rust. Catalog names are `gnu-ls`, `gnu-sort`, `gnu-env` and `gnu-timeout`. The GPL utilities stay in this artifact; none is bundled with the app or published in a release. The artifact's `sources/` directory contains the pinned upstream archive and COPYING, the exact BSD-licensed overlay and its LICENSE, and the build recipe. Roll back by running `pkg remove` for each installed name. Give `gnu-coreutils.sh` a new work directory on each run. It reads the pinned commit even if the checkout has local edits. Compare the catalog receipts and WASM bytes between runs.
 
 The GNU build uses `rust-pkg/gnulib-wasi.c` only in the package's private archive. It uses wasi-libc's locale names and UTC-only time handling, and does not invent a POSIX file-descriptor limit. The selected targets link without Gnulib's unrelated mount, account and networking fallback objects. The build retains `ls`'s error recovery by translating SDK `setjmp` exceptions to the current WebAssembly encoding, and uses Asyncify only for `timeout`'s `fork`/`exec` path. Use the process-aware `wasm` or `wasmkit` in a-Shell; the legacy `wasm3` engine does not implement these imports.
 
