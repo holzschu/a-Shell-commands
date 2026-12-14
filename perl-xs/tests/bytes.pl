@@ -1,0 +1,12 @@
+use strict;
+use warnings;
+use Local::Bytes;
+my $input = pack 'H*', '410080ff42';
+my $reversed = Local::Bytes::reverse_bytes($input);
+die "input changed" unless unpack('H*', $input) eq '410080ff42';
+die "empty" unless Local::Bytes::reverse_bytes('') eq '';
+my $full = "A" . ("\0" x 65534) . "B";
+die "boundary" unless Local::Bytes::reverse_bytes($full) eq reverse $full;
+eval { Local::Bytes::reverse_bytes($full . "C") };
+die "oversize" unless $@ =~ /65536/;
+print "bytes ", unpack('H*', $reversed), " ", Local::Bytes::reverse_bytes("ko"), "\n";
