@@ -1,26 +1,26 @@
 use strict;
 use warnings;
-use Local::Pure;
-require Local::Late;
-require Local::Bytes;
-{
-    package ChangePackage;
-    our $name = "Original";
-    sub TIESCALAR { bless {}, shift }
-    sub FETCH { $name = "Modified"; return "invalid" }
-    tie my $bytes, __PACKAGE__;
-    eval { WasmXS::_boot($name, $bytes) };
-    die "lost package name: $@" unless $@ =~ /boot failed for Original:/;
+use Text::CSV_XS;
+use Cpanel::JSON::XS;
+use Config;
+for my $feature (qw(d_fork d_waitpid i_syswait)) {
+    die "Config reports $feature unavailable\n" unless $Config{$feature} eq 'define';
 }
-my $value = Local::Late::affine(15, -3);
-die "XS" unless $value == 42 && Local::Bytes::reverse_bytes("ko") eq "ok";
-print "xs=$value pure=", Local::Pure::twice(15), "\n";
-my $pid = fork();
+sub run {
+    my $csv = Text::CSV_XS->new({binary=>1});
+    $csv->parse(qq{42,"hello, XS","a""b"}) or die;
+    my $val = decode_json(encode_json({ fields => [$csv->fields] }));
+    die unless $val->{fields}[2] eq 'a"b' && $val->{fields}[1] eq 'hello, XS';
+    print "PASS $_[0]\n";
+}
+$|=1;
+run("initial");
+my $pid=fork();
 die "fork: $!" unless defined $pid;
 if (!$pid) {
-    exec("echo", "perl-child", "two words;", q($HOME));
-    die "exec: $!";
+    run("child");
+    exit 23;
 }
-waitpid($pid, 0) == $pid or die "wait: $!";
-die "exit $?" if $?;
-print "perl-parent\n";
+waitpid($pid, 0)==$pid or die "wait: $!";
+die "status $?" unless $? == 23*256;
+run("parent");

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build the command in a fresh directory on Apple Silicon.
 set -euo pipefail
+unset CDPATH
 src=$(cd "$(dirname "$0")" && pwd)
 out=${1:?pass a new absolute directory}
 cache=${2:-}
@@ -20,7 +21,7 @@ fetch() {
     echo "$hash  $out/$file" | sha256sum -c -
 }
 
-sdk=${WASI_SDK_PATH:?set WASI_SDK_PATH to WASI SDK 34}
+sdk=$(cd "${WASI_SDK_PATH:?set WASI_SDK_PATH to WASI SDK 34}" && pwd -P)
 grep -qx 34.0 "$sdk/VERSION"
 wheel=wasi_perl-0.1.0-py3-none-any.whl
 fetch source.tgz 47e4e943f55ea12e75bf46fec773e5bcf50fac2837850a99cc5d0666b2f65556 \
@@ -30,6 +31,9 @@ fetch "$wheel" 3be7a6a7476b12a8823c9030dcfbb6ffe23175fc942f1069c34e8c8aa28a8f0b 
 
 tar -xzf "$out/source.tgz" -C "$out"
 root=$out/wasi-perl-0.1.0
+# Tie Perl build timestamps to the verified source archive.
+SOURCE_DATE_EPOCH=$(/usr/bin/stat -f %m "$root/README.md")
+export SOURCE_DATE_EPOCH
 build=$root/build
 mkdir -p "$build/tools" "$build/native"
 ln -s "$sdk" "$build/tools/wasi-sdk"
@@ -77,13 +81,31 @@ cp "$src/one-liner.patch" "$root/recipes/patches/perl-5.42.3/"
 sed '/^# The reactor.s entry/,$d' "$root/scripts/20_target.sh" > "$root/scripts/command.sh"
 bash "$root/scripts/command.sh"
 bash "$src/link.sh" "$out" > "$out/link.log" 2>&1
-mkdir "$out/Local"
-cp "$src/tests/"*.pm "$out/Local/"
-cp "$src/tests/"*.pl "$out/"
-for name in Late Bytes; do
-    bash "$src/compile-xs.sh" "$out" "Local::$name" "$src/tests/$name.xs" "$out"
-done
 unzip -qj "$out/$wheel" wasi_perl/artifacts/Artistic wasi_perl/artifacts/Copying \
     wasi_perl-0.1.0.dist-info/licenses/LICENSE -d "$out/licenses"
-tar -czf "$out/perl-xs.tar.gz" -C "$out" perl-xs.wasm lib Local auto run.pl bytes.pl fork.pl licenses
-shasum -a 256 "$out/perl-xs.wasm" "$out/perl-xs.tar.gz"
+# The process overlay and the bundled compression code carry separate notices.
+git -C "$app" show "${pin}:LICENSE" > "$out/licenses/a-Shell"
+cp "$build/target/cpan/Compress-Raw-Bzip2/bzip2-src/LICENSE" "$out/licenses/bzip2"
+cp "$build/target/cpan/Compress-Raw-Zlib/zlib-src/zlib.h" "$out/licenses/zlib.h"
+cp "$src/tests/fork.pl" "$src/tests/exec.pl" "$out/"
+# Install the two CPAN distributions separately. The wheel already contains
+# their Perl files. Keep those out of the interpreter archive as well.
+mkdir -p "$out/addons/"{Text,Cpanel/JSON,licenses} "$out/csv" "$out/json"
+mv "$out/lib/wasm32-wasi/Text/CSV_XS.pm" "$out/addons/Text/"
+mv "$out/lib/wasm32-wasi/Cpanel/JSON/XS" "$out/lib/wasm32-wasi/Cpanel/JSON/XS.pm" "$out/addons/Cpanel/JSON/"
+tar -xf "$root/downloads/Text-CSV_XS-1.65.tgz" -C "$out/csv" --strip-components=1
+tar -xf "$root/downloads/Cpanel-JSON-XS-4.83.tar.gz" -C "$out/json" --strip-components=1
+cmp "$out/csv/CSV_XS.pm" "$out/addons/Text/CSV_XS.pm"
+cmp "$out/json/XS.pm" "$out/addons/Cpanel/JSON/XS.pm"
+cp "$out/licenses/Artistic" "$out/licenses/Copying" "$out/json/utf8_range.h" "$out/addons/licenses/"
+cp "$out/csv/README" "$out/addons/licenses/Text-CSV_XS"
+cp "$out/json/COPYING" "$out/addons/licenses/Cpanel-JSON-XS"
+bash "$src/compile-xs.sh" "$out" Text::CSV_XS 1.65 "$out/csv/CSV_XS.xs"
+bash "$src/compile-xs.sh" "$out" Cpanel::JSON::XS 4.83 "$out/json/XS.xs" "$out/json/utf8_range.c"
+
+for name in perl-xs addons; do
+    files=(perl-xs.wasm lib fork.pl exec.pl licenses)
+    if [[ $name == addons ]]; then files=(addons); fi
+    COPYFILE_DISABLE=1 tar -czf "$out/$name.tar.gz" -C "$out" "${files[@]}"
+done
+shasum -a 256 "$out/perl-xs.wasm" "$out/addons/auto/Text/CSV_XS/CSV_XS.wasm" "$out/addons/auto/Cpanel/JSON/XS/XS.wasm"

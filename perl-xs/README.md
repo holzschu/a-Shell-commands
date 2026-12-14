@@ -1,10 +1,12 @@
-# Perl 5.42.3 with fork and loadable WebAssembly extensions
+# Perl 5.42.3 with fork, exec and loadable XS modules
 
-This opt-in package runs under WasmKit with the a-Shell process overlay. The child in `tests/fork.pl` replaces its image with the registered native echo command. Its parent waits for that child. The example uses list-form exec. It does not exercise shell expansion, system, popen or Perl pipe operators.
+This recipe builds an optional WASI command and two separate CPAN extensions. Perl loads each extension through XSLoader and DynaLoader. The Wasm module shares the interpreter's memory and function table. Install only modules you trust.
+
+Use a build with [WasmKitCommand #17](https://github.com/holzschu/WasmKitCommand/pull/17) and its pinned [WasmKit #20](https://github.com/holzschu/WasmKit/pull/20). The fork and exec examples also need a registered echo command and the process worker in [a-Shell #1283](https://github.com/holzschu/a-shell/pull/1283).
 
 ## Build on Apple Silicon
 
-Use Xcode command line tools, Homebrew coreutils, WASI SDK 34, Binaryen 133, wasm-tools and rustup with Rust 1.96.1 and the wasm32-wasip1 target. Point `WASI_SDK_PATH` at the SDK and `ASHELL_SOURCE` at an a-Shell checkout containing the commit in `rust-pkg/process-overlay-version`. Choose a new absolute output directory without spaces.
+Install Xcode command line tools, Homebrew coreutils, WASI SDK 34, Binaryen 133, wasm-tools and Rust 1.96.1 through rustup. Set `WASI_SDK_PATH` to the SDK and `ASHELL_SOURCE` to an a-Shell checkout containing the commit in `rust-pkg/process-overlay-version`. Use a new absolute directory without spaces.
 
 ```sh
 out="$HOME/build/perl-xs"
@@ -12,40 +14,37 @@ mkdir -p "$(dirname "$out")"
 bash perl-xs/build.sh "$out"
 ```
 
-An optional second argument names a cache of input archives. The script checks SHA-256 for [wasi-perl v0.1.0](https://github.com/ClayGendron/wasi-perl/releases/tag/v0.1.0) and its matching PyPI wheel. The pinned source manifest supplies checksums for Perl and the two CPAN archives. Cargo uses locked dependencies. The wheel supplies the library files. The script builds the interpreter from source, runs Asyncify before translating exception handling and applies the shared indexed fork profile.
+The optional second argument is a directory of cached downloads. The recipe checks the SHA-256 digests of [wasi-perl v0.1.0](https://github.com/ClayGendron/wasi-perl/releases/tag/v0.1.0) and its matching wheel. Its pinned source manifest supplies checksums for Perl and both CPAN archives. The wheel supplies library files. The build compiles Perl from source, replaces the static registrations of the two examples with the dlopen backend, runs Asyncify on the interpreter and applies the shared indexed fork profile.
 
-## Run the example
+## Install in Full or Mini
 
-Extract `perl-xs.tar.gz` into an empty directory visible to the worker. From that directory use an a-Shell build with indexed fork, native exec and the packaged echo command.
+Transfer `perl-xs.tar.gz` and `addons.tar.gz` to an empty directory in Documents. Run these commands from that directory.
 
 ```sh
-wasmkit perl-xs.wasm -I./lib -I. fork.pl
+tar -xzf perl-xs.tar.gz
+tar -xzf addons.tar.gz
+wasmkit perl-xs.wasm -Iaddons -Ilib fork.pl
+wasmkit perl-xs.wasm -Iaddons -Ilib exec.pl
 ```
 
-Expected output
+The first script parses quoted CSV fields and round-trips them through JSON before fork, in the child and again in the parent. It checks the child's exit status. The second runs the registered echo command with literal arguments. Expected output from the two commands follows.
 
 ```text
-xs=42 pure=30
+PASS initial
+PASS child
+PASS parent
 perl-child two words; $HOME
 perl-parent
 ```
 
-The simulator integration check supplied the same script with `-e` and the required modules in the preopened directory. The one-liner patch gives the source filter a duplicate of stdin to close because the worker has no /dev/null path. If stdin is closed, the filter tries an empty temporary file and needs a writable temporary directory. Native exec requires all three standard streams. Remove the unpacked bundle to uninstall it.
+To check installation separately, move `addons/auto/Text/CSV_XS/CSV_XS.wasm` out of the directory and run the first script again. Loading Text::CSV_XS should fail. Put the file back and rerun the script without rebuilding Perl.
 
-## Compile another extension
+## Build another extension
 
-Run this from the source checkout after building the interpreter. Add the resulting directory to the guest include path with `-I`.
+[Build Text::CSV_XS from its CPAN archive in Full](full/README.md) using the installed Perl and LLVM commands. Mini can use the same installed files. For a host build, `compile-xs.sh` accepts a configured output directory, module name, XS version, absolute XS path and any additional C sources. Install the matching Perl files under `addons`. The build script shows both Text::CSV_XS 1.65 and Cpanel::JSON::XS 4.83, including the latter's additional C source.
 
-```sh
-mkdir -p "$out/addons/Local"
-cp perl-xs/tests/Late.pm "$out/addons/Local/"
-bash perl-xs/compile-xs.sh "$out" Local::Late perl-xs/tests/Late.xs "$out/addons"
-```
+The loader accepts the LLVM wasm32 `dylink.0` memory info record. Extensions must match this Perl ABI and use symbols exported by this command. Modules that require additional shared libraries, native code or unavailable system calls need more work. This is a process-lifetime loader. It does not unload modules, support nested loads during initialization or suspend a fork inside an XS call. A malformed module or an unresolved import can terminate the command.
 
-The pinned host xsubpp generates the bootstrap and XSUB bodies. Clang uses the target Perl headers and guest.h to compile them into `auto/Local/Late/Late.wasm`. The .pm calls `WasmXS::load(__PACKAGE__)`. The loader searches filesystem entries in @INC, validates the bytes in wasmi 2.0.6 and calls `boot_Local__Late`. Each registration installs a Perl XSUB with newXS. Calls dispatch through the extension's own Wasm function table. The instance survives until interpreter teardown. Replace a module between invocations.
+## Distribution
 
-The default bridge supports fixed signed IV arguments (up to 64) and one signed IV result, with prototypes disabled. For a byte-string module, follow tests/Bytes.xs and include bytes.h under `__wasm__`. Compile with `bash perl-xs/compile-xs.sh "$out" Local::Bytes perl-xs/tests/Bytes.xs "$out/addons"` and copy tests/Bytes.pm into the same Local directory as Late.pm. Each XSUB in that module accepts one byte string and returns one byte string, each at most 65536 bytes. The bridge copies input into guest memory and checks the returned offset and length before copying the result into a new Perl scalar. Embedded NULs are preserved.
-
-The extension has private memory, no WASI imports and no access to host Perl pointers. Limits per extension include an 8 MiB file, 16 MiB linear memory, 256 registrations and 10 million fuel units per boot or call. Use trusted Perl scripts and modules. This is a local candidate, with no JIT or unsigned native loading.
-
-Cpanel::JSON::XS is statically linked. Local::Late and Local::Bytes are separately compiled and interpreted at runtime. Stock DynaLoader still reports `Can't load module NewExtension, dynamic loading not available in this perl.` Arbitrary CPAN XS, native shared objects, shared SV pointers, mixed signatures and callbacks remain unsupported. A module using more Perl APIs needs corresponding value conversions and guest bindings before it can use this loader.
+The interpreter archive includes Perl's Artistic and GPL texts and notices for wasi-perl, the a-Shell overlay, bzip2 and zlib. Both example modules use Perl's terms. The add-on archive includes their notices, the Perl license texts and the MIT notice for the UTF-8 code in Cpanel::JSON::XS. Keep these notices, the matching sources, recipe and patches with any distribution.
