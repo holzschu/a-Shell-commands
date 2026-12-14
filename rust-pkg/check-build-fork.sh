@@ -42,11 +42,27 @@ sdk=$WASI_SDK_PATH/bin
 "$sdk/clang" -O2 -I"$work/wasm-process/include" -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_SIGNAL \
   -Dmain=reexec_main -c "$work/reexec.c" -o "$work/reexec.o"
 "$sdk/llvm-ar" rcs "$work/reexec.a" "$work/reexec.o"
-echo 'int reexec_main(void); int main(void) { return reexec_main(); }' > "$work/main.c"
+cat > "$work/main.c" <<'EOF'
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+int reexec_main(void);
+int main(int argc, char **argv) {
+    if (argc != 2) return reexec_main();
+    if (chmod(argv[1], 0600)) return 1;
+    int fd = open(argv[1], O_RDWR);
+    if (fd < 0 || fchmod(fd, 0640) || close(fd)) return 2;
+    return fchmod(fd, 0600) != -1 || errno != EBADF;
+}
+EOF
 "$sdk/clang" -c "$work/main.c" -o "$work/main.o"
 bash "$here/build-fork.sh" "$work/reexec.wasm" "$work/main.o" "$work/reexec.a"
 wasm-tools validate "$work/reexec.wasm"
 wasm-tools print "$work/reexec.wasm" > "$work/reexec.wat"
 grep -Fq '(import "ashell_v1" "process_fd_flags"' "$work/reexec.wat"
+grep -F '"ashell_v1" "process_chmod_at"' "$work/reexec.wat" | grep -Fq '(param i32 i32 i32 i32) (result i32)'
+grep -F '"ashell_v1" "process_fchmod"' "$work/reexec.wat" | grep -Fq '(param i32 i32) (result i32)'
 grep -Fq '(import "ashell_v1" "process_exec_at"' "$work/reexec.wat"
 echo 'fork/exec build passed'
