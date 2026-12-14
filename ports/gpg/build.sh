@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Build the two opt-in WASI commands outside the app.
+set -euo pipefail
+unset CDPATH
+export LC_ALL=C
+here=$(cd "$(dirname "$0")" && pwd)
+pkg=$(cd "$here/../../rust-pkg" && pwd)
+cache=${1:?usage: build.sh SOURCE_CACHE NEW_OUTPUT_DIRECTORY}
+out=${2:?missing new output directory}
+sdk=${WASI_SDK_PATH:?set WASI_SDK_PATH to WASI SDK 34}
+grep -Fxq '34.0' "$sdk/VERSION"
+mkdir -p "$cache"
+cache=$(cd "$cache" && pwd)
+mkdir "$out"
+out=$(cd "$out" && pwd)
+export ASHELL_SOURCE=${ASHELL_SOURCE:-"$pkg/../process-overlay"}
+ASHELL_SOURCE=$(cd "$ASHELL_SOURCE" && pwd)
+root=$(mktemp -d "$cache/build.XXXXXXXX")
+echo "Build directory: $root"
+cd "$root"
+mkdir include prefix
+git -C "$ASHELL_SOURCE" archive "$(<"$pkg/process-overlay-version")" wasm-process | tar -xf -
+while read -r sha name; do
+    if [[ ! -f $cache/$name ]]; then
+        curl -fsSL --retry 2 "https://gnupg.org/ftp/gcrypt/${name%-*}/$name" -o "$name"
+        echo "$sha  $name" | shasum -a 256 -c -
+        mv "$name" "$cache/$name"
+    fi
+    echo "$sha  $cache/$name" | shasum -a 256 -c -
+    tar -xjf "$cache/$name"
+done < "$here/checksums"
+patch -d libassuan-3.0.2 -p1 < "$here/libassuan.patch"
+patch -d gnupg-2.5.24 -p1 < "$here/gnupg.patch"
+# Use the release header for the single-threaded pipe server.
+sed -e 's/@NPTH_CONFIG_HOST@/wasm32-wasi/' -e 's/@PACKAGE_VERSION@/1.8/' -e 's/@VERSION_NUMBER@/0x010800/' -e 's/@INSERT_SYS_TIME_H@/include <sys\/time.h>/' -e 's/@INSERT_TIME_H@/include <time.h>/' -e 's/@INSERT_SYS_SELECT_H@/include <sys\/select.h>/' -e 's/@INSERT_SIGNAL_H@/include <signal.h>/' -e 's/@INSERT_EXPOSE_RWLOCK_API@/0/' -e 's/_npth_socklen_t/socklen_t/g' -e '/@/d' npth-1.8/src/npth.h.in > include/npth.h
+export PATH="$sdk/bin:$root/prefix/bin:$PATH"
+export CC=clang AR=llvm-ar RANLIB=llvm-ranlib NM=llvm-nm STRIP=llvm-strip CC_FOR_BUILD=/usr/bin/cc
+export CPPFLAGS="-I$root/include -I$here/include -I$root/wasm-process/include -I$root/prefix/include -D_DEFAULT_SOURCE -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_MMAN"
+export CFLAGS="-O2 -ffile-prefix-map=$root=. -Wno-error=implicit-function-declaration -Wno-error=incompatible-function-pointer-types -Wno-error=int-conversion -fno-strict-aliasing"
+export LDFLAGS="-L$root/prefix/lib" LIBS="-lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-process-clocks -lwasi-emulated-mman"
+export PKG_CONFIG_LIBDIR="$root/prefix/lib/pkgconfig" PKG_CONFIG_PATH=
+export GPGRT_CONFIG="$root/prefix/bin/gpgrt-config"
+configure() (
+    local prefix="$root/prefix"
+    if [[ $1 == gnupg-* ]]; then prefix=/usr; fi
+    cd "$1"
+    shift
+    ./configure --build=aarch64-apple-darwin --host=wasm32-unknown-wasi --prefix="$prefix" --sysconfdir=/etc "$@"
+)
+configure libgpg-error-1.61 --disable-shared --disable-nls --disable-threads --disable-tests
+make -C libgpg-error-1.61/src -f Makefile -f "$here/objects.mk" generated
+make -C libgpg-error-1.61/src -j4 install-libLTLIBRARIES install-binSCRIPTS install-data
+configure libassuan-3.0.2 --disable-shared --enable-static
+configure libksba-1.9.1 --disable-shared --enable-static
+configure libgcrypt-1.12.4 --disable-shared --enable-static --disable-asm --disable-doc --enable-random=getentropy --disable-padlock-support --disable-aesni-support --disable-avx-support
+for part in compat mpi cipher random; do
+    make -C "libgcrypt-1.12.4/$part" -j4
+done
+for lib in libgcrypt-1.12.4 libassuan-3.0.2 libksba-1.9.1; do
+    make -C "$lib/src" -f Makefile -f "$here/objects.mk" generated
+    make -C "$lib/src" -j4 install-libLTLIBRARIES install-nodist_includeHEADERS install-pkgconfigDATA
+done
+# The final link supplies these functions through the a-Shell overlay.
+export ac_cv_func_fork=yes ac_cv_func_sigprocmask=yes ac_cv_func_waitpid=yes
+configure gnupg-2.5.24 --disable-nls --disable-tests --disable-doc --disable-dirmngr --disable-gpgsm --disable-ldap --disable-gnutls --disable-ntbtls --disable-keyboxd --disable-scdaemon --disable-tpm2d --disable-bzip2 --disable-zip --disable-sqlite --disable-tofu
+src=gnupg-2.5.24
+make -C "$src/common" -f Makefile -f "$here/objects.mk" generated
+make -C "$src/common" -j4 libcommon.a libgpgrl.a
+make -C "$src/kbx" -j4 libkeybox.a
+make -C "$src/regexp" -j4
+clang $CPPFLAGS $CFLAGS -c "$here/shim.c" -o shim.o
+for tool in agent g10; do
+    cmd=gpg
+    if [[ $tool == agent ]]; then cmd=gpg-agent; fi
+    # Link the actual command objects so the CRT cannot select a weak main.
+    make -C "$src/$tool" -j4 -f Makefile -f "$here/objects.mk" wasm.a
+    mkdir "$tool"
+    (cd "$tool" && llvm-ar x "../$src/$tool/wasm.a")
+    bash "$pkg/build-fork.sh" "$out/$cmd.wasm" shim.o "$tool"/*.o \
+        "$src"/{kbx/libkeybox,common/libcommon,common/libgpgrl,regexp/libregexp}.a \
+        prefix/lib/{libksba,libassuan,libgcrypt,libgpg-error}.a wasm-process/{identity,tty}.c
+    chmod +x "$out/$cmd.wasm"
+    wasm-tools validate "$out/$cmd.wasm"
+    wasm-tools print "$out/$cmd.wasm" | awk '/^  \(import / {print $2, $3}' > "$tool.imports"
+    grep -Fq '"ashell_v1" "process_fork"' "$tool.imports"
+    grep -Fq '"ashell_v1" "process_exec_at"' "$tool.imports"
+    if grep -F '"sock_' "$tool.imports" || grep -aFq "$root" "$out/$cmd.wasm"; then
+        echo "Unexpected socket import or local build path in $cmd" >&2
+        exit 1
+    fi
+done
+
+# Ship the matching source and notices alongside the two package recipes.
+sources="$out/sources"
+mkdir -p "$sources/ports/gpg/include/sys" "$sources/rust-pkg/fork-profile/src"
+while read -r sha name; do
+    cp "$cache/$name" "$sources/"
+    src=${name%.tar.bz2}
+    mkdir "$sources/$src"
+    cp "$src"/COPYING* "$sources/$src/"
+done < "$here/checksums"
+(cd "$sources" && shasum -c -a 256 "$here/checksums")
+cp "$here"/{README.md,build.sh,checksums,gnupg.patch,libassuan.patch,objects.mk,shim.c,test.sh} "$sources/ports/gpg/"
+cp "$here/include/__struct_sockaddr_un.h" "$sources/ports/gpg/include/"
+cp "$here/include/sys/socket.h" "$sources/ports/gpg/include/sys/"
+cp "$pkg"/{README.md,build.py,build-fork.sh,process-overlay-version,rust-toolchain-version} "$sources/rust-pkg/"
+cp "$pkg/fork-profile"/{Cargo.toml,Cargo.lock} "$sources/rust-pkg/fork-profile/"
+cp "$pkg/fork-profile/src/main.rs" "$sources/rust-pkg/fork-profile/src/"
+pin=$(<"$pkg/process-overlay-version")
+git -C "$ASHELL_SOURCE" archive "$pin" LICENSE wasm-process | tar -xf - -C "$sources"
+jq -n --arg overlay "$pin" '{source:"GnuPG",version:"2.5.24",sources:"sources/",overlay_commit:$overlay,wasi_sdk:34,binaryen:133}' > "$sources/provenance.json"
+for cmd in gpg-agent gpg; do
+    uv run "$pkg/build.py" pack-wasm "$out/$cmd.wasm" --name "$cmd" \
+        --source "$out" --provenance "$sources/provenance.json"
+done
