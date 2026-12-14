@@ -105,7 +105,7 @@ sources="$catalog/sources"
 mkdir -p "$sources"
 cp "$archive" "$sources/"
 cp "$source/COPYING" "$sources/COPYING.coreutils"
-cp "$recipe_dir/gnu-coreutils.sh" "$recipe_dir/build-fork.sh" "$recipe_dir/gnulib-wasi.h" "$recipe_dir/gnulib-wasi.c" \
+cp "$recipe_dir/gnu-coreutils.sh" "$recipe_dir/build-fork.sh" "$recipe_dir/permissions.c" "$recipe_dir/gnulib-wasi.h" "$recipe_dir/gnulib-wasi.c" \
   "$recipe_dir/rust-toolchain-version" "$recipe_dir/process-overlay-version" "$sources/"
 mkdir -p "$sources/fork-profile/src"
 cp "$recipe_dir/fork-profile/"{Cargo.toml,Cargo.lock} "$sources/fork-profile/"

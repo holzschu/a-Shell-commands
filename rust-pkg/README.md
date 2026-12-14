@@ -54,6 +54,8 @@ git init process-overlay
 git -C process-overlay fetch --depth=1 https://github.com/demrom/a-shell.git "$(cat rust-pkg/process-overlay-version)"
 ```
 
+The linker routes `chmod` and `fchmod` to the optional `ashell_v1` imports `process_chmod_at` and `process_fchmod`. A program that uses either call needs a matching process host. Permission changes through a path require a readable target beneath a granted directory and iOS or macOS 26 or newer. File descriptors must carry permission to change metadata.
+
 ### Try it
 
 ```sh

@@ -38,8 +38,9 @@ module=$work/guest.wasm
 "$sdk/bin/clang" -O2 -I"$overlay/include" -D_DEFAULT_SOURCE \
   -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_MMAN \
   -D_WASI_EMULATED_PROCESS_CLOCKS -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN "$@" \
-  "$overlay"/{process,signals,fork,accounts,resources,cwd,fd-flags}.c \
-  -Wl,--wrap=fcntl,--wrap=chdir,--wrap=__wasilibc_find_relpath,--wrap=__wasilibc_find_relpath_alloc \
+  "$overlay"/{process,signals,fork,accounts,resources,cwd,fd-flags}.c "$here/permissions.c" \
+  -Wl,--wrap=fcntl,--wrap=chdir,--wrap=chmod,--wrap=fchmod \
+  -Wl,--wrap=__wasilibc_find_relpath,--wrap=__wasilibc_find_relpath_alloc \
   -Wl,--export=__stack_pointer -lwasi-emulated-signal -lwasi-emulated-getpid \
   -lwasi-emulated-mman -lwasi-emulated-process-clocks -lsetjmp -o "$module"
 "$opt" "$module" -O2 --asyncify --pass-arg=asyncify-imports@ashell_v1.process_fork \

@@ -28,6 +28,8 @@ cmp "$work/first.wasm" "$work/second.wasm"
 wasm-tools print "$work/first.wasm" > "$work/guest.wat"
 grep -Fq '(import "ashell_v1" "process_fork"' "$work/guest.wat"
 grep -Fq '(import "ashell_v1" "process_wait"' "$work/guest.wat"
+# Older hosts can still run commands that do not change permissions.
+if grep -Eq '\(import "ashell_v1" "process_(chmod_at|fchmod)"' "$work/guest.wat"; then exit 1; fi
 grep -Fq '(import "ashell_v1" "process_exec_at"' "$work/guest.wat"
 grep -Fq '(export "__ashell_fork_v1_memory"' "$work/guest.wat"
 grep -Fq '(export "asyncify_start_rewind"' "$work/guest.wat"
