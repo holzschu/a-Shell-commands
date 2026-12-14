@@ -4,11 +4,11 @@
 packagename=${0##*/}
 
 # download archive:
-curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/codemirror.tar.gz -o ~/tmp/codemirror.tar.gz --create-dirs --silent
+curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/codemirror.tar.gz -o $TMPDIR/codemirror.tar.gz --create-dirs --silent
 
 mkdir -p ~/Library/node_modules
 cd  ~/Library/node_modules
-tar -xzf ~/tmp/codemirror.tar.gz --strip-components 1
+tar -xzf $TMPDIR/codemirror.tar.gz --strip-components 1
 mkdir -p ~/Documents/bin
 mv codemirror.sh ~/Documents/bin/
 chmod +x ~/Documents/bin/codemirror.sh
@@ -18,7 +18,7 @@ mv codemirror.html ~/Library
 mv codemirror.js ~/Library
 cd -
 
-rm ~/tmp/codemirror.tar.gz
+rm $TMPDIR/codemirror.tar.gz
 
 # download uninstall information:
 curl -L https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/uninstall/$packagename -o ~/Documents/.pkg/$packagename --create-dirs --silent

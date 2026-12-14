@@ -5,16 +5,16 @@ packagename=${0##*/}
 
 # download command:
 # the pkg command has already created ~/tmp/pandoc and we need to create the pandoc directory so we move one level down, with a different name:
-curl -L https://github.com/jgm/pandoc/releases/download/3.10/pandoc-3.10.wasm.zip -o ~/tmp/pandok/pandoc.zip --create-dirs --silent
+curl -L https://github.com/jgm/pandoc/releases/download/3.10/pandoc-3.10.wasm.zip -o $TMPDIR/pandok/pandoc.zip --create-dirs --silent
 echo uncompressing pandoc
-cd ~/tmp/pandok
+cd $TMPDIR/pandok
 # The unzip method fails sometimes on iOS 16 (probably because of something in the webAssembly engine in iOS 16).
 # But pandoc itself also fails on iOS 16 (probably for the same reason)
 # use Wasm for unzip:
 if [ -f "$HOME/Documents/bin/unzip.wasm3" ]; then
-	wasm ~/Documents/bin/unzip.wasm3 ~/tmp/pandok/pandoc.zip
+	wasm ~/Documents/bin/unzip.wasm3 $TMPDIR/pandok/pandoc.zip
 elif [ -f "$HOME/Documents/bin/unzip" ]; then
-	wasm ~/Documents/bin/unzip ~/tmp/pandok/pandoc.zip
+	wasm ~/Documents/bin/unzip $TMPDIR/pandok/pandoc.zip
 else
 	echo You need to install unzip first, with \"pkg install zip\" first
 	exit 0
