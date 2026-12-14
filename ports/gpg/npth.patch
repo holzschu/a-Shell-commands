@@ -1,0 +1,8 @@
+--- a/src/npth.c
++++ b/src/npth.c
+@@ -618,3 +618,4 @@
+   ENTER();
+-  res = system(cmd);
++  errno = ENOTSUP;
++  res = -1;
+   LEAVE();

@@ -1,0 +1,7 @@
+--- a/src/system-posix.c
++++ b/src/system-posix.c
+@@ -275,2 +275,4 @@
+ {
++  errno = ENOTSUP;
++  return -1;
+   int pid;

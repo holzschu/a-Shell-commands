@@ -1,0 +1,11 @@
+--- a/src/spawn-posix.c
++++ b/src/spawn-posix.c
+@@ -575,6 +575,8 @@
+                       unsigned int flags, gpgrt_spawn_actions_t act,
+                       gpgrt_process_t *r_process)
+ {
++  /* The embedded agent is the only supported helper. */
++  return GPG_ERR_NOT_SUPPORTED;
+   gpg_err_code_t ec;
+   gpgrt_process_t process;
+   int fd_in[2];
