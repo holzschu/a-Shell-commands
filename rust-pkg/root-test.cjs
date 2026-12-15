@@ -8,10 +8,10 @@ const [modulePath, mode] = process.argv.slice(2);
 const wasi = new WASI({ version: 'preview1', args: ['root-test', mode], returnOnExit: true });
 const root = 2147483646;
 const cwd = 2147483647;
-const badf = 8, io = 29, nameTooLong = 37, noent = 44, noexec = 45, notdir = 54, notcapable = 76;
+const badf = 8, io = 29, nameTooLong = 37, noent = 44, noexec = 45, notdir = 54, range = 68, notcapable = 76;
 const directory = 3, regular = 4;
 const tagged = mode === 'tagged' || mode === 'root-only';
-let replaced = false;
+const replaced = new Set();
 let marker;
 let current = '';
 let pinned = false;
@@ -23,7 +23,7 @@ const decode = (ptr, len) => Buffer.from(bytes().subarray(ptr, ptr + len)).toStr
 const put = (ptr, value) => view().setUint32(ptr, value, true);
 
 function lookup(fd, path) {
-    if (fd === 4 && replaced) return { error: notdir };
+    if (replaced.has(fd)) return { error: notdir };
     if (fd !== root && fd !== cwd && fd !== 4) return { error: badf };
     assert(!path.startsWith('/') && path.length > 0, 'host requires a relative path');
     if (fd === 4) assert(mode === 'legacy' || path === 'marker', 'abs path used low fd');
@@ -31,11 +31,22 @@ function lookup(fd, path) {
     if (mode === 'error') assert.fail('root probe error reached a host path operation');
     if (path.length > 255) return { error: nameTooLong };
     if (path === 'io-error') return { error: io };
-    if (path === '../outside') return { error: notcapable };
-    let name = path === '.' ? '' : path;
-    if (fd === cwd && current === 'sub') name = path === '..' ? '' : 'sub/' + path;
-    if (['', 'sub'].includes(name)) return { name, type: directory };
-    if (['marker', 'sub/marker', 'image', 'bad-image'].includes(name)) return { name, type: regular };
+    const components = fd === cwd && current ? current.split("/") : [];
+    const floor = components.length;
+    for (const component of path.split("/")) {
+        if (!component || component === ".") continue;
+        if (component === "..") {
+            if (components.length === floor) return { error: notcapable };
+            components.pop();
+        } else if (component === "link" && components.join("/") === "sub") {
+            components.push("nested", "deeper");
+        } else {
+            components.push(component);
+        }
+    }
+    const name = components.join("/");
+    if (['', 'sub', 'lost', 'd'.repeat(160)].includes(name)) return { name, type: directory };
+    if (['marker', 'sub/marker', 'sub/nested/marker', 'image', 'bad-image'].includes(name)) return { name, type: regular };
     return { error: noent };
 }
 
@@ -43,7 +54,7 @@ function image(fd, ptr, len) {
     const entry = lookup(fd, decode(ptr, len));
     if (entry.error) return -entry.error;
     if (entry.name !== 'image') return -noexec;
-    assert.equal(replaced, tagged);
+    assert.equal(replaced.size, tagged ? 7 : 0);
     return 0;
 }
 
@@ -51,7 +62,8 @@ instance = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(modul
     wasi_snapshot_preview1: {
         ...wasi.wasiImport,
         fd_prestat_get(fd, out) {
-            if (fd !== 3 && (fd !== 4 || replaced || mode === 'root-only')) return badf;
+            if (replaced.has(fd)) return badf;
+            if (fd !== 3 && (fd !== 4 || mode === 'root-only')) return badf;
             put(out, 0); // directory preopen
             put(out + 4, fd === 3 ? 5 : 1);
             return 0;
@@ -63,7 +75,7 @@ instance = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(modul
         fd_fdstat_get(fd, out) {
             if (![4, root, cwd].includes(fd)) return wasi.wasiImport.fd_fdstat_get(fd, out);
             bytes().fill(0, out, out + 24);
-            bytes()[out] = fd === 4 && replaced ? regular : directory;
+            bytes()[out] = replaced.has(fd) ? regular : directory;
             view().setBigUint64(out + 16, 2n, true); // FD_READ only.
             return 0;
         },
@@ -72,7 +84,7 @@ instance = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(modul
             if (entry.error) return entry.error;
             assert.equal(entry.type, regular);
             assert.equal(rights, 2n, "open honors inheriting rights");
-            marker = entry.name === 'sub/marker' ? 's' : 'm';
+            marker = { 'sub/marker': 's', 'sub/nested/marker': 'n' }[entry.name] || 'm';
             put(out, 10);
             return 0;
         },
@@ -85,8 +97,8 @@ instance = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(modul
         },
         fd_read(fd, iov, count, out) {
             assert(count > 0 && view().getUint32(iov + 4, true) >= 1);
-            assert(fd === 10 || (fd === 4 && replaced));
-            bytes()[view().getUint32(iov, true)] = (fd === 4 ? 'u' : marker).charCodeAt(0);
+            assert(fd === 10 || replaced.has(fd));
+            bytes()[view().getUint32(iov, true)] = (replaced.has(fd) ? 'u' : marker).charCodeAt(0);
             put(out, 1);
             return 0;
         },
@@ -98,10 +110,18 @@ instance = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(modul
     ashell_v1: {
         process_has_root: () => mode === 'error' ? -io : Number(tagged),
         process_has_cwd: () => Number(pinned),
+        process_getcwd(out, capacity) {
+            assert(pinned);
+            if (current === 'lost') return -noent;
+            const path = Buffer.from("/" + current + "\0");
+            if (path.length > capacity) return -range;
+            bytes().set(path, out);
+            return 0;
+        },
         process_dup2(from, to) {
             assert.equal(from, 0);
-            assert.equal(to, 4);
-            replaced = true;
+            assert(to >= 3 && to <= 9);
+            replaced.add(to);
             return 0;
         },
         process_chdir_at(fd, ptr, len) {

@@ -36,6 +36,7 @@ int main(int argc, char **argv) {
         open_marker("/marker", 'm', "legacy open");
         CHECK(chdir("/sub") == 0, "legacy chdir");
         open_marker("marker", 's', "legacy relative open");
+        CHECK(chdir("..") == -1 && errno == ENOTCAPABLE, "legacy parent walk stays confined");
         CHECK(posix_spawn(&child, args[0], NULL, NULL, args, environ) == 0, "legacy spawn");
         execve(args[0], args, environ);
         CHECK(0, "legacy exec");
@@ -50,14 +51,48 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    char cwd[5];
+    CHECK(getcwd(cwd, sizeof(cwd)) == cwd && strcmp(cwd, "/") == 0, "initial getcwd");
     open_marker("/marker", 'm', "initial absolute open");
-    CHECK(dup2(STDIN_FILENO, 4) == 4, "replace fd 4");
-    read_byte(4, 'u');
+    for (int fd = 3; fd <= 9; fd++) {
+        CHECK(dup2(STDIN_FILENO, fd) == fd, "replace low fd");
+        read_byte(fd, 'u');
+    }
     open_marker("///marker", 'm', "absolute open after dup2");
     CHECK(fstatat(4, "///", &status, 0) == 0 && S_ISDIR(status.st_mode), "stat root via fd 4");
-    CHECK(chdir("/sub") == 0, "absolute chdir");
+    CHECK(chdir("/") == 0, "absolute chdir");
+    CHECK(chdir("sub") == 0, "relative chdir into sub");
     open_marker("marker", 's', "relative open after chdir");
-    CHECK(chdir("..") == 0, "relative chdir");
+    CHECK(chdir("..") == 0, "relative chdir to parent");
+    open_marker("marker", 'm', "relative open from parent");
+    CHECK(getcwd(cwd, sizeof(cwd)) == cwd && strcmp(cwd, "/") == 0, "getcwd after parent chdir");
+    CHECK(chdir("sub") == 0, "return to sub");
+    CHECK(getcwd(cwd, sizeof(cwd)) == cwd && strcmp(cwd, "/sub") == 0, "getcwd after child chdir");
+    CHECK(getcwd(cwd, sizeof(cwd) - 1) == NULL && errno == ERANGE, "getcwd short buffer");
+    CHECK(getcwd(cwd, 0) == NULL && errno == EINVAL, "getcwd zero buffer");
+    char *allocated_cwd = getcwd(NULL, 0);
+    CHECK(allocated_cwd && strcmp(allocated_cwd, "/sub") == 0, "allocated getcwd");
+    free(allocated_cwd);
+    CHECK(getcwd(NULL, 4) == NULL && errno == ERANGE, "getcwd short allocation");
+    allocated_cwd = getcwd(NULL, sizeof(cwd));
+    CHECK(allocated_cwd && strcmp(allocated_cwd, "/sub") == 0, "sized getcwd allocation");
+    free(allocated_cwd);
+    open_marker("../marker", 'm', "open via parent");
+    open_marker("link/../marker", 'n', "open via symlink before parent");
+    CHECK(chdir("../..") == -1 && errno == ENOTCAPABLE, "blocked parent escape");
+    CHECK(posix_spawn(&child, "../image", NULL, NULL, args, environ) == 0 && child == 23, "spawn via parent");
+    CHECK(execve("../bad-image", args, environ) == -1 && errno == ENOEXEC, "exec via parent");
+    char deep[162];
+    memset(deep, 'd', sizeof(deep) - 1);
+    deep[0] = '/';
+    deep[sizeof(deep) - 1] = 0;
+    CHECK(chdir(deep) == 0, "chdir to long cwd");
+    allocated_cwd = getcwd(NULL, 0);
+    CHECK(allocated_cwd && strcmp(allocated_cwd, deep) == 0, "getcwd grows allocation");
+    free(allocated_cwd);
+    CHECK(chdir("/lost") == 0, "enter cwd fixture that is unlinked");
+    CHECK(getcwd(NULL, 0) == NULL && errno == ENOENT, "getcwd of unlinked cwd");
+    CHECK(chdir("..") == -1 && errno == ENOENT, "parent from unlinked cwd");
     CHECK(chdir("/") == 0, "chdir root");
     CHECK(chdir("/missing") == -1 && errno == ENOENT, "missing chdir");
     CHECK(access("/marker", R_OK) == 0, "readable absolute path");
@@ -76,7 +111,7 @@ int main(int argc, char **argv) {
     CHECK(posix_spawn(&child, "image", NULL, NULL, args, environ) == 0 && child == 23, "relative spawn");
     CHECK(execve("/bad-image", args, environ) == -1 && errno == ENOEXEC, "rejected image");
     CHECK(execve("bad-image", args, environ) == -1 && errno == ENOEXEC, "rejected relative image");
-    read_byte(4, 'u');
+    for (int fd = 3; fd <= 9; fd++) read_byte(fd, 'u');
     execve(args[0], args, environ);
     CHECK(0, "absolute exec");
 }

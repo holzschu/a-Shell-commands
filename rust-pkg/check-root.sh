@@ -18,7 +18,8 @@ resolver=$overlay/cwd.c
 wraps=(--wrap=__wasilibc_find_relpath --wrap=__wasilibc_find_relpath_alloc --wrap=chdir)
 if [[ $2 == candidate ]]; then
   resolver=$here/root.c
-  wraps+=(--wrap=__wasilibc_find_abspath)
+  wraps+=(--wrap=__wasilibc_find_abspath --wrap=getcwd
+    --wrap=ashell_process_spawn_at --wrap=ashell_process_exec_at)
 fi
 "$sdk/bin/clang" -O2 -Wall -Wextra -Werror -I"$overlay/include" -D_DEFAULT_SOURCE \
   -D_WASI_EMULATED_SIGNAL -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN \
