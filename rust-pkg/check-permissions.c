@@ -115,7 +115,11 @@ int main(int argc, char **argv) {
     CHECK(chmod("home", 0000) == 0);
     int denied = stat("home/key", &info);
     int denied_errno = errno;
-    CHECK(chmod("home", 0700) == 0);
+    // Confined chmod needs read access to verify the target descriptor.
+    // Restore the directory through the handle retained before dropping access.
+    CHECK(chmod("home", 0700) == -1 && errno == EACCES);
+    CHECK(fchmod(dir, 0700) == 0);
+    CHECK(stat("home", &home) == 0 && (home.st_mode & 07777) == 0700);
     errno = denied_errno;
     CHECK(denied == -1 && errno == EACCES);
     CHECK(stat("home/missing", &info) == -1 && errno == ENOENT);
