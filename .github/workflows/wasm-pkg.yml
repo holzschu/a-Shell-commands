@@ -6,6 +6,7 @@ on:
       - master
       - feature/wasm-pkg-lane
       - 'ci/wasm-pkg-*'
+      - upstream/bash-wasi
     paths:
       - '.github/workflows/wasm-pkg.yml'
       - 'rust-pkg/**'
@@ -29,6 +30,7 @@ jobs:
     timeout-minutes: 30
     env:
       GNU_CATALOG: ${{ github.ref == 'refs/heads/ci/wasm-pkg-gnu-process' }}
+      BASH_CATALOG: ${{ github.ref == 'refs/heads/ci/wasm-pkg-bash' || github.ref == 'refs/heads/upstream/bash-wasi' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -40,10 +42,10 @@ jobs:
       - name: Prepare pinned Rust toolchain
         run: |
           targets=()
-          if [[ "$GNU_CATALOG" != true ]]; then targets+=(--target wasm32-wasip1); fi
+          if [[ "$GNU_CATALOG" != true && "$BASH_CATALOG" != true ]]; then targets+=(--target wasm32-wasip1); fi
           rustup toolchain install "$( <rust-pkg/rust-toolchain-version )" --profile minimal "${targets[@]}"
       - name: Prepare pinned WASI SDK
-        if: inputs.probe_ast_grep || env.GNU_CATALOG == 'true'
+        if: inputs.probe_ast_grep || env.GNU_CATALOG == 'true' || env.BASH_CATALOG == 'true'
         run: |
           sdk="$RUNNER_TEMP/wasi-sdk.tar.gz"
           curl --fail --silent --show-error --location --retry 3 \
@@ -57,15 +59,15 @@ jobs:
             echo "CXX_wasm32_wasip1=$RUNNER_TEMP/wasi-sdk/bin/clang++"
             echo "AR_wasm32_wasip1=$RUNNER_TEMP/wasi-sdk/bin/llvm-ar"
           } >> "$GITHUB_ENV"
-      - name: Read pinned GNU overlay commit
-        if: env.GNU_CATALOG == 'true'
+      - name: Read pinned process overlay commit
+        if: env.GNU_CATALOG == 'true' || env.BASH_CATALOG == 'true'
         id: overlay
         run: |
           commit=$(<rust-pkg/process-overlay-version)
           [[ "$commit" =~ ^[a-f0-9]{40}$ ]]
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        if: env.GNU_CATALOG == 'true'
+        if: env.GNU_CATALOG == 'true' || env.BASH_CATALOG == 'true'
         with:
           repository: demrom/a-shell
           ref: ${{ steps.overlay.outputs.commit }}
@@ -73,7 +75,7 @@ jobs:
           sparse-checkout: wasm-process
           persist-credentials: false
       - name: Prepare pinned Binaryen
-        if: env.GNU_CATALOG == 'true'
+        if: env.GNU_CATALOG == 'true' || env.BASH_CATALOG == 'true'
         run: |
           binaryen="$RUNNER_TEMP/binaryen.tar.gz"
           curl --fail --silent --show-error --location --retry 3 \
@@ -91,8 +93,16 @@ jobs:
           test "$(git -C "$GITHUB_WORKSPACE/process-overlay" rev-parse HEAD)" = "$OVERLAY_COMMIT"
           bash rust-pkg/gnu-coreutils.sh "$RUNNER_TEMP/catalog" "$RUNNER_TEMP/gnu-build" \
             "$GITHUB_WORKSPACE/process-overlay/wasm-process" "$OVERLAY_COMMIT"
+      - name: Build private GNU Bash catalog
+        if: env.BASH_CATALOG == 'true'
+        id: bash
+        env:
+          OVERLAY_COMMIT: ${{ steps.overlay.outputs.commit }}
+        run: |
+          bash rust-pkg/gnu-bash.sh "$RUNNER_TEMP/catalog" "$RUNNER_TEMP/bash-build" \
+            "$GITHUB_WORKSPACE/process-overlay/wasm-process" "$OVERLAY_COMMIT"
       - name: Build catalog
-        if: env.GNU_CATALOG != 'true'
+        if: env.GNU_CATALOG != 'true' && env.BASH_CATALOG != 'true'
         id: build
         env:
           CATALOG_TARGET: ${{ inputs.probe_ast_grep && 'ast-grep' || 'supported' }}
@@ -127,6 +137,15 @@ jobs:
           path: |
             ${{ runner.temp }}/gnu-build/build.log
             ${{ runner.temp }}/gnu-build/build/config.log
+          retention-days: 14
+      - name: Upload Bash build diagnostics
+        if: failure() && steps.bash.outcome == 'failure'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: bash-logs-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/bash-build/build.log
+            ${{ runner.temp }}/bash-build/bash.*/build/config.log
           retention-days: 14
       - name: Upload Cargo diagnostics
         if: failure() && steps.build.outcome == 'failure'
