@@ -41,6 +41,28 @@ uv run rust-pkg/build.py sd --version 1.0.0 --bin sd --name rust-sd --source /tm
 
 The sd patch replaces mmap with buffered I/O only on WASI and retains the original temporary-file replacement path. WASI Preview 1 lacks chmod: that replacement uses the host's default permissions, not the original file mode. WASI catalog entries target files, stdio and CPU workloads; do not infer network, process creation, or threading support from a successful compile.
 
+## Cross-compile with configure and make
+
+In Bash, source `wasi-env.sh` from this checkout after the [one-time setup](#set-up-once). Choose a fresh build directory. Use absolute paths without whitespace for the Autoconf tools and inputs. The example uses an out-of-tree build.
+
+```bash
+pkg=/path/to/a-Shell-commands/rust-pkg
+src=/path/to/upstream-source
+build=$(mktemp -d)
+(
+    cd "$build" || exit
+    source "$pkg/wasi-env.sh" "$build" || exit
+    "$src/configure" --host="$ASHELL_WASI_HOST"
+    make
+)
+```
+
+The script selects the SDK 34 Preview 1 compiler and binutils, exports the overlay directory and host triplet, and sets `CPPFLAGS` and `LIBS` for the overlay headers and wasi-libc emulation libraries. The overlay comes from `process-overlay-version` in the named app checkout. Add project flags after sourcing. Keep cross-compile cache answers in the recipe that needs them, with a comment naming the implementation exercised by the final link. For example, GnuPG enables its pipe-agent path with fork and waitpid answers, while Coreutils leaves the generic fork probe to configure. Use the project's native compiler settings for any build-time tools and supply `--build` via its `config.guess` when needed.
+
+For a fork/exec program, use the project's object or archive targets and pass the program's objects and static dependencies to `build-fork.sh`. The script adds the pinned overlay implementation, process linker wrappers, Asyncify and the fork index. Pass application objects before the archives that satisfy their symbols. For package output, give the resulting module to [the catalog writer](#gnu-coreutils-process-preview). Source this environment in a fresh build directory on each run. Its overlay snapshot is local to that directory.
+
+Run `bash rust-pkg/check-wasi-env.sh` with Autoconf, Make, a host C compiler and wasm-tools available. The probe configures a WASI process header and clock library, compiles through Make, then validates the linked module and checks its process imports.
+
 ## Build a C command that forks
 
 From the repository root, run `bash rust-pkg/build-fork.sh tool.wasm tool.c`. The output must be new. The script accepts one or more C sources, WASI object files or static archives. Avoid input paths or file names starting with `@`, which Clang may read as response files. GNU Make uses the same script to link GNU `timeout` from the objects and libraries selected by Automake.
@@ -80,6 +102,23 @@ The `ci/wasm-pkg-gnu-process` integration ref selects the GNU recipes. `process-
 The GNU build uses `rust-pkg/gnulib-wasi.c` only in the package's private archive. It uses wasi-libc's locale names and UTC-only time handling, and does not invent a POSIX file-descriptor limit. The selected targets link without Gnulib's unrelated mount, account and networking fallback objects. The build retains `ls`'s error recovery by translating SDK `setjmp` exceptions to the current WebAssembly encoding, and uses Asyncify only for `timeout`'s `fork`/`exec` path. Use the process-aware `wasm` or `wasmkit` in a-Shell; the legacy `wasm3` engine does not implement these imports.
 
 `build.py pack-wasm MODULE --name NAME --source CATALOG --provenance PINS.json` takes a prebuilt core module and appends it to the same catalog. It computes SHA-256 and size itself. The provenance object records build inputs, not evidence of runtime behavior.
+
+## Existing port baseline
+
+The table counts tracked upstream patch files and their added/deleted lines on the named PR heads before and after the SDK change. To reproduce a row, list the files applied by the recipe at its commit and pipe each `git show COMMIT:path/to/file.patch` to `git apply --numstat`. Sum the additions and deletions separately. The metric includes patched build-system files and bundled dependency patches; custom shims, build-script edits, generated files and patches already in source archives are outside the count.
+
+| Port | Local PR head used as baseline | Patch files and lines before | Patch files and lines after | Build foundation |
+| --- | --- | --- | --- | --- |
+| Bash #100 | `4d164c6` | 0 (+0/−0) | 0 (+0/−0) | Shared packer and fork indexer; release build uses an envp shim, signal safepoints and standard EH. |
+| Zsh #101 | `ea454af` (build at `53e1b7c`) | 0 (+0/−0) | 0 (+0/−0) | Shared packer and fork indexer; release build adds function-pointer cast emulation for ZLE and uses numeric EH. |
+| GnuPG #106 | `94a8b0a` | 2 (+47/−93) | 2 (+47/−93) | Shared SDK environment and indexed link for `gpg` and `gpg-agent`; patches select the Assuan pipe agent. |
+| Lynx #107 | `7498df5` | 2 (+25/−1) | 2 (+25/−1) | Already calls the shared indexed linker; patches route HTTPS through an indexed curl child and restrict unsupported commands. |
+| Perl #108 | `a2224b0` | 2 (+28/−43) | 2 (+28/−43) | Shared fork indexer in standard EH mode; the wasi-perl recipe owns linker symbol exports and the XS loader. |
+| GNU timeout #105 | `95035e7` | 0 (+0/−0) | 0 (+0/−0) | Coreutils uses the shared SDK environment and passes Automake's link inputs to the indexed linker. |
+
+Earlier experiments are a separate comparison. The native GnuPG worker at `b2cb911` used 5 patch files (+34/−40). Lynx's external navigation experiment at `8bca1c4` used 2 (+47/−1). The earlier Perl XS experiment at `18b1f32` used 1 (+8/−0). Those changes predate this SDK consolidation.
+
+The `rust-pkg/gnulib-wasi.c` and `.h` entries on the stacked Bash, Zsh, GnuPG, Lynx and Perl branches match the blobs inherited from #99 (`605d028`). Coreutils compiles the single Gnulib implementation into its private archive. The other recipes keep their own build requirements and use the shared tools where shown.
 
 ## Opt-in fork snapshot profile
 

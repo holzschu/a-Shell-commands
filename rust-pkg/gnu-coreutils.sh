@@ -34,8 +34,10 @@ for path in "$work" "$catalog" "$overlay" "$sdk" "$wasm_opt"; do test "${path:0:
 mkdir -p "$(dirname "$work")"
 mkdir "$work"
 # Configure and link against the same committed headers and implementation.
-git -C "$overlay_repo" archive "$overlay_commit" wasm-process | tar -xf - -C "$work"
-overlay="$work/wasm-process"
+# shellcheck source=./wasi-env.sh
+ASHELL_SOURCE="$overlay_repo"
+source "$recipe_dir/wasi-env.sh" "$work" || exit
+overlay=$ASHELL_WASI_OVERLAY
 exec 3>&1 >"$work/build.log" 2>&1
 trap 'tail -n 80 "$work/build.log" >&3' EXIT
 archive="$work/coreutils-$version.tar.xz"
@@ -44,15 +46,12 @@ printf '%s  %s\n' "$source_digest" "$archive" | sha256sum -c -
 source="$work/coreutils-$version"
 tar -xJf "$archive" -C "$work"
 export LC_ALL=C SOURCE_DATE_EPOCH=0
-cc=("$sdk/bin/clang" --target=wasm32-unknown-wasip1 "--sysroot=$sdk/share/wasi-sysroot")
-cppflags=("-I$overlay/include" -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID
-  -D_WASI_EMULATED_MMAN -D_WASI_EMULATED_PROCESS_CLOCKS)
 # The overlay exposes getrlimit to Gnulib's sort; link its implementation too.
 for stem in process signals fork accounts resources; do
-  "${cc[@]}" -O2 -std=c17 -Wall -Wextra -Werror -D_DEFAULT_SOURCE "${cppflags[@]}" \
+  "$CC" -O2 -std=c17 -Wall -Wextra -Werror "${ashell_wasi_cppflags[@]}" \
     -c "$overlay/$stem.c" -o "$work/$stem.o"
 done
-"$sdk/bin/llvm-ar" rcs "$work/libashell-process.a" "$work/"{process,signals,fork,accounts,resources}.o
+"$AR" rcs "$work/libashell-process.a" "$work/"{process,signals,fork,accounts,resources}.o
 
 # Configure probes the archive used by ls, sort and env. The timeout link
 # builds the same pinned sources with executable-image support below.
@@ -63,11 +62,10 @@ cd "$work/build"
 # Gnulib's native runtime probe accepts ENOEXEC or an admitted worker's exit 127
 # for a file without a shebang. Both a-Shell engines produce the latter.
 gl_cv_func_posix_spawnp_secure_exec=yes \
-  CC="${cc[*]}" AR="$sdk/bin/llvm-ar" RANLIB="$sdk/bin/llvm-ranlib" CPPFLAGS="${cppflags[*]}" \
   CFLAGS="-O2 -g0 -ffile-prefix-map=$work=/build" \
   LDFLAGS="-Wl,--export-if-defined=__stack_pointer" \
-  LIBS="$work/libashell-process.a -lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-mman -lwasi-emulated-process-clocks -lsetjmp" \
-  "$source/configure" --host=wasm32-unknown-wasi --build="$("$source/build-aux/config.guess")" \
+  LIBS="$work/libashell-process.a $LIBS -lsetjmp" \
+  "$source/configure" --host="$ASHELL_WASI_HOST" --build="$("$source/build-aux/config.guess")" \
   --disable-nls --disable-threads --disable-acl --disable-xattr --disable-libcap --without-selinux \
   --without-libgmp
 # Finish Automake's generated sources before compiling the compatibility TU
@@ -82,7 +80,7 @@ for header in dirent.h langinfo.h locale.h signal.h spawn.h sys/wait.h unistd.h;
     exit 1
   fi
 done
-"${cc[@]}" -O2 -std=c17 -Wall -Wextra -Werror "${cppflags[@]}" -I "$PWD/lib" -I "$source/lib" \
+"$CC" -O2 -std=c17 -Wall -Wextra -Werror "${ashell_wasi_cppflags[@]}" -I "$PWD/lib" -I "$source/lib" \
   -c "$recipe_dir/gnulib-wasi.c" -o "$work/gnulib-wasi.o"
 # Only archive members outside the four targets' link closure are omitted.
 # Keep compiling independent objects after failures to collect CI diagnostics.
@@ -105,7 +103,7 @@ sources="$catalog/sources"
 mkdir -p "$sources"
 cp "$archive" "$sources/"
 cp "$source/COPYING" "$sources/COPYING.coreutils"
-cp "$recipe_dir/gnu-coreutils.sh" "$recipe_dir/build-fork.sh" "$recipe_dir/permissions.c" "$recipe_dir/gnulib-wasi.h" "$recipe_dir/gnulib-wasi.c" \
+cp "$recipe_dir/gnu-coreutils.sh" "$recipe_dir/build-fork.sh" "$recipe_dir/wasi-env.sh" "$recipe_dir/permissions.c" "$recipe_dir/gnulib-wasi.h" "$recipe_dir/gnulib-wasi.c" \
   "$recipe_dir/rust-toolchain-version" "$recipe_dir/process-overlay-version" "$sources/"
 mkdir -p "$sources/fork-profile/src"
 cp "$recipe_dir/fork-profile/"{Cargo.toml,Cargo.lock} "$sources/fork-profile/"
