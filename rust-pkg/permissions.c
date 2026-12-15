@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: 0BSD
 #include <errno.h>
 #include <fcntl.h>
+#include <stdarg.h>
 #include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -35,6 +36,19 @@ int32_t ashell_process_stat_at(uint32_t dir, const char *path, uint32_t length,
 __attribute__((import_module("ashell_v1"), import_name("process_fstat")))
 int32_t ashell_process_fstat(int32_t fd, struct process_stat *out);
 
+// Only these creation imports carry a mode. The runtime applies its process
+// umask in the same capability-checked syscall that creates the object.
+__attribute__((import_module("ashell_v1"), import_name("process_open_at")))
+int32_t ashell_process_open_at(uint32_t dir, const char *path, uint32_t length,
+                               uint32_t flags, uint32_t mode);
+
+__attribute__((import_module("ashell_v1"), import_name("process_mkdir_at")))
+int32_t ashell_process_mkdir_at(uint32_t dir, const char *path, uint32_t length,
+                                uint32_t mode);
+
+int __real_open(const char *path, int flags, ...);
+int __real_openat(int dir, const char *path, int flags, ...);
+
 static int permission_result(int result) {
     if (result >= 0) return 0;
     errno = -result;
@@ -52,6 +66,60 @@ static int permission_path(const char *path, char **relative, size_t capacity) {
     // wasi-libc reports a short resolver buffer as ERANGE.
     if (dir < 0 && errno == ERANGE) errno = ENAMETOOLONG;
     return dir;
+}
+
+static int permission_path_at(int *dir, const char **path, char *buffer, size_t capacity) {
+    if (!**path) {
+        errno = ENOENT;
+        return -1;
+    }
+    if (*dir == AT_FDCWD || **path == '/') {
+        char *relative = buffer;
+        *dir = permission_path(*path, &relative, capacity);
+        if (*dir < 0) return -1;
+        *path = relative;
+    }
+    return 0;
+}
+
+static int open_creating_at(int dir, const char *path, int flags, mode_t mode) {
+    char buffer[PATH_MAX];
+    if (permission_path_at(&dir, &path, buffer, sizeof(buffer)) < 0) return -1;
+    int fd = ashell_process_open_at(dir, path, strlen(path), flags, mode & 07777);
+    if (permission_result(fd) < 0) return -1;
+    return fd;
+}
+
+int __wrap_open(const char *path, int flags, ...) {
+    if (!(flags & O_CREAT)) return __real_open(path, flags);
+    va_list arguments;
+    va_start(arguments, flags);
+    mode_t mode = va_arg(arguments, mode_t);
+    va_end(arguments);
+    return open_creating_at(AT_FDCWD, path, flags, mode);
+}
+
+int __wrap_openat(int dir, const char *path, int flags, ...) {
+    if (!(flags & O_CREAT)) return __real_openat(dir, path, flags);
+    va_list arguments;
+    va_start(arguments, flags);
+    mode_t mode = va_arg(arguments, mode_t);
+    va_end(arguments);
+    return open_creating_at(dir, path, flags, mode);
+}
+
+int __wrap_creat(const char *path, mode_t mode) {
+    return open_creating_at(AT_FDCWD, path, O_WRONLY | O_CREAT | O_TRUNC, mode);
+}
+
+int __wrap_mkdirat(int dir, const char *path, mode_t mode) {
+    char buffer[PATH_MAX];
+    if (permission_path_at(&dir, &path, buffer, sizeof(buffer)) < 0) return -1;
+    return permission_result(ashell_process_mkdir_at(dir, path, strlen(path), mode & 07777));
+}
+
+int __wrap_mkdir(const char *path, mode_t mode) {
+    return __wrap_mkdirat(AT_FDCWD, path, mode);
 }
 
 int __wrap_chmod(const char *path, mode_t mode) {
@@ -89,20 +157,10 @@ int __wrap_fstatat(int dir, const char *path, struct stat *out, int flags) {
         errno = EINVAL;
         return -1;
     }
-    if (!*path) {
-        errno = ENOENT;
-        return -1;
-    }
     char buffer[PATH_MAX];
-    const char *relative = path;
-    if (dir == AT_FDCWD || *path == '/') {
-        char *resolved = buffer;
-        dir = permission_path(path, &resolved, sizeof(buffer));
-        if (dir < 0) return -1;
-        relative = resolved;
-    }
+    if (permission_path_at(&dir, &path, buffer, sizeof(buffer)) < 0) return -1;
     struct process_stat info;
-    if (permission_result(ashell_process_stat_at(dir, relative, strlen(relative),
+    if (permission_result(ashell_process_stat_at(dir, path, strlen(path),
                                                  !(flags & AT_SYMLINK_NOFOLLOW), &info)) < 0)
         return -1;
     copy_stat(out, &info);
