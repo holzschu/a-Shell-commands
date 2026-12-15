@@ -76,7 +76,7 @@ for tool in agent g10; do
     (cd "$tool" && "$AR" x "../$src/$tool/wasm.a")
     bash "$pkg/build-fork.sh" "$out/$cmd.wasm" shim.o "$tool"/*.o \
         "$src"/{kbx/libkeybox,common/libcommon,common/libgpgrl,regexp/libregexp}.a \
-        prefix/lib/{libksba,libassuan,libgcrypt,libgpg-error}.a wasm-process/{identity,tty}.c
+        prefix/lib/{libksba,libassuan,libgcrypt,libgpg-error}.a wasm-process/tty.c
     chmod +x "$out/$cmd.wasm"
     wasm-tools validate "$out/$cmd.wasm"
     wasm-tools print "$out/$cmd.wasm" | awk '/^  \(import / {print $2, $3}' > "$tool.imports"
@@ -101,7 +101,7 @@ done < "$here/checksums"
 cp "$here"/{README.md,build.sh,checksums,gnupg.patch,libassuan.patch,objects.mk,shim.c,test.sh} "$sources/ports/gpg/"
 cp "$here/include/__struct_sockaddr_un.h" "$sources/ports/gpg/include/"
 cp "$here/include/sys/socket.h" "$sources/ports/gpg/include/sys/"
-cp "$pkg"/{README.md,build.py,build-fork.sh,wasi-env.sh,permissions.c,process-overlay-version,rust-toolchain-version} "$sources/rust-pkg/"
+cp "$pkg"/{README.md,build.py,build-fork.sh,wasi-env.sh,permissions.c,root.c,process-overlay-version,rust-toolchain-version} "$sources/rust-pkg/"
 cp "$pkg/fork-profile"/{Cargo.toml,Cargo.lock} "$sources/rust-pkg/fork-profile/"
 cp "$pkg/fork-profile/src/main.rs" "$sources/rust-pkg/fork-profile/src/"
 pin=$(<"$pkg/process-overlay-version")
