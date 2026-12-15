@@ -1,0 +1,80 @@
+--- a/ifne.c
++++ b/ifne.c
+@@ -17,6 +17,8 @@
+  *
+  */
+ 
++#include <errno.h>
++#include <spawn.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <unistd.h>
+@@ -25,6 +27,8 @@
+ #include <string.h>
+ #include <signal.h>
+ 
++extern char **environ;
++
+ #define streq(a, b) (!strcmp((a), (b)))
+ 
+ static void stdin_to_stream(char *buf, ssize_t r, FILE *outf) {
+@@ -73,11 +77,6 @@
+ 		return EXIT_FAILURE;
+ 	}
+ 
+-	if (pipe(fds)) {
+-		perror("pipe");
+-		return EXIT_FAILURE;
+-	}
+-
+ 	if (r && run_if_empty) {
+ 		/* don't run the subcommand if we read something from stdin and -n was set */
+ 		/* But write stdin to stdout so ifne -n can be piped without sucking the stream */
+@@ -85,26 +84,32 @@
+ 		return EXIT_SUCCESS;
+ 	}
+ 
+-	child_pid = fork();
+-	if (!child_pid) {
+-		/* child process: rebind stdin and exec the subcommand */
+-		close(fds[1]);
+-		if (dup2(fds[0], 0)) {
+-			perror("dup2");
+-			return EXIT_FAILURE;
+-		}
+-
+-		execvp(*argv_exec, argv_exec);
+-		perror(*argv_exec);
+-		close(fds[0]);
+-		return EXIT_FAILURE;
+-	} else if (child_pid == -1) {
+-		perror("fork");
++	if (pipe(fds)) {
++		perror("pipe");
+ 		return EXIT_FAILURE;
+ 	}
+ 
++	posix_spawn_file_actions_t actions;
++	int error = posix_spawn_file_actions_init(&actions);
++	if (!error) {
++		error = posix_spawn_file_actions_addclose(&actions, fds[1]);
++		if (!error)
++			error = posix_spawn_file_actions_adddup2(&actions, fds[0], STDIN_FILENO);
++		if (!error && fds[0] != STDIN_FILENO)
++			error = posix_spawn_file_actions_addclose(&actions, fds[0]);
++		if (!error)
++			error = posix_spawnp(&child_pid, *argv_exec, &actions, NULL, argv_exec, environ);
++		posix_spawn_file_actions_destroy(&actions);
++	}
++
+ 	/* Parent: write stdin to fds[1] */
+ 	close(fds[0]);
++	if (error) {
++		close(fds[1]);
++		errno = error;
++		perror(*argv_exec);
++		return EXIT_FAILURE;
++	}
+ 	outf = fdopen(fds[1], "w");
+ 	if (! outf) {
+ 		perror("fdopen");
