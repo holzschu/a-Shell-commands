@@ -41,7 +41,8 @@ overlay=$ASHELL_WASI_OVERLAY
 module=$work/guest.wasm
 process_flags=(-DASHELL_WASI_IMAGE_SPAWN)
 process_sources=("$overlay"/{process,signals,fd-flags,resources,identity}.c "$here/root.c" "$here/permissions.c")
-link_flags=("-Wl,--wrap=fcntl,--wrap=chdir,--wrap=chmod,--wrap=fchmod"
+link_flags=("-Wl,--wrap=fcntl,--wrap=chdir,--wrap=getcwd,--wrap=chmod,--wrap=fchmod"
+  "-Wl,--wrap=ashell_process_spawn_at"
   "-Wl,--wrap=stat,--wrap=lstat,--wrap=fstat,--wrap=fstatat"
   "-Wl,--wrap=open,--wrap=openat,--wrap=creat,--wrap=mkdir,--wrap=mkdirat"
   "-Wl,--wrap=__wasilibc_find_abspath,--wrap=__wasilibc_find_relpath"
@@ -49,7 +50,7 @@ link_flags=("-Wl,--wrap=fcntl,--wrap=chdir,--wrap=chmod,--wrap=fchmod"
 if ! "$spawn_only"; then
   process_flags+=(-DASHELL_WASI_IMAGE_EXEC)
   process_sources+=("$overlay"/{fork,accounts}.c)
-  link_flags+=("-Wl,--export=__stack_pointer")
+  link_flags+=("-Wl,--export=__stack_pointer,--wrap=ashell_process_exec_at")
   ashell_wasi_libs+=(-lsetjmp)
 fi
 "$CC" -O2 "${ashell_wasi_cppflags[@]}" "${process_flags[@]}" "$@" "${process_sources[@]}" \
