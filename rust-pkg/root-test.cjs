@@ -132,6 +132,23 @@ instance = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(modul
             pinned = true;
             return 0;
         },
+        process_stat_at(fd, ptr, len, follow, out) {
+            const path = decode(ptr, len);
+            const entry = lookup(fd, path);
+            if (entry.error) return -entry.error;
+            assert.equal(fd, tagged ? root : 4, 'absolute stat selector');
+            assert.equal(follow, 1);
+            const isDirectory = entry.type === directory;
+            const data = view();
+            bytes().fill(0, out, out + 104);
+            // ashell_v1 stat snapshot: inode, size, mode, owner and group.
+            data.setBigUint64(out + 8, isDirectory ? 2n : 42n, true);
+            data.setBigInt64(out + 32, isDirectory ? 0n : 1n, true);
+            put(out + 80, isDirectory ? 0o40750 : 0o100640);
+            put(out + 84, 1234);
+            put(out + 88, 2345);
+            return 0;
+        },
         process_chmod_at(fd, ptr, len, permissions) {
             assert.equal(permissions, 0o600);
             const entry = lookup(fd, decode(ptr, len));
