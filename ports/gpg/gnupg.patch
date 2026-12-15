@@ -80,3 +80,16 @@
    if (!pipe_server && !is_daemon && !gpgconf_list && !is_supervised)
      {
       /* We have been called without any command and thus we merely
+@@ -2406,10 +2408,8 @@
+     }
+   else
+     {
+-      /* The file exists or another error.  Make sure we have sensible
+-       * permissions.  We enforce rwx for user but keep existing group
+-       * permissions.  Permissions for other are always cleared.  */
+-      if (gnupg_chmod (fname, "-rwx...---"))
++      /* Require owner-only access to the private key directory.  */
++      if (gnupg_chmod (fname, "-rwx------"))
+         log_error (_("can't set permissions of '%s': %s\n"),
+                    fname, strerror (errno));
+     }
