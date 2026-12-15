@@ -63,6 +63,16 @@ For a fork/exec program, use the project's object or archive targets and pass th
 
 Run `bash rust-pkg/check-wasi-env.sh` with Autoconf, Make, a host C compiler and wasm-tools available. The probe configures a WASI process header and clock library, compiles through Make, then validates the linked module and checks its process imports.
 
+## Link a command that uses POSIX spawn
+
+Use the same compiler and process overlay when a command launches children with `posix_spawn()` or `posix_spawnp()`.
+
+```bash
+bash rust-pkg/build-fork.sh --spawn tool.wasm tool.c
+```
+
+The spawn mode accepts C sources, WASI objects and archives just like the indexed mode. It links the overlay's spawn, wait, pipe and descriptor support. A caller of `posix_spawnp()` imports `ashell_v1.process_spawn_at` for image lookup and `process_spawn` for the registered-command fallback. The output requires an a-Shell process host, and the build needs only the WASI SDK and the overlay checkout. Asyncify, the fork index, Binaryen and Rust are unnecessary for this mode. Programs without process imports, such as xxhsum, can use the SDK environment and let the upstream build system link the Wasm module directly.
+
 ## Build a C command that forks
 
 From the repository root, run `bash rust-pkg/build-fork.sh tool.wasm tool.c`. The output must be new. The script accepts one or more C sources, WASI object files or static archives. Avoid input paths or file names starting with `@`, which Clang may read as response files. GNU Make uses the same script to link GNU `timeout` from the objects and libraries selected by Automake.
@@ -115,6 +125,11 @@ The table counts tracked upstream patch files and their added/deleted lines on t
 | Lynx #107 | `7498df5` | 2 (+25/−1) | 2 (+25/−1) | Already calls the shared indexed linker; patches route HTTPS through an indexed curl child and restrict unsupported commands. |
 | Perl #108 | `a2224b0` | 2 (+28/−43) | 2 (+28/−43) | Shared fork indexer in standard EH mode; the wasi-perl recipe owns linker symbol exports and the XS loader. |
 | GNU timeout #105 | `95035e7` | 0 (+0/−0) | 0 (+0/−0) | Coreutils uses the shared SDK environment and passes Automake's link inputs to the indexed linker. |
+
+| New utility | Pristine upstream | Port patch files and lines | Build foundation |
+| --- | --- | --- | --- |
+| ifne (moreutils 0.70) | 0 (+0/−0) | 1 (+25/−20) | Shared `build-fork.sh --spawn`; the patch replaces the fork/exec call with `posix_spawnp()` and file actions. |
+| xxhsum (xxHash 0.8.4) | 0 (+0/−0) | 0 (+0/−0) | Shared compiler and emulation flags with the upstream Makefile's stock link. |
 
 Earlier experiments are a separate comparison. The native GnuPG worker at `b2cb911` used 5 patch files (+34/−40). Lynx's external navigation experiment at `8bca1c4` used 2 (+47/−1). The earlier Perl XS experiment at `18b1f32` used 1 (+8/−0). Those changes predate this SDK consolidation.
 

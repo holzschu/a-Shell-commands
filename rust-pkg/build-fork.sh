@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# Build an indexed WASI command with the process overlay.
+# Link a WASI command with the process overlay.
 set -euo pipefail
 unset CDPATH
+spawn_only=false
+if [[ ${1:-} == --spawn ]]; then
+  spawn_only=true
+  shift
+fi
 if (( $# < 2 )); then
-  echo "Usage: $0 NEW_OUTPUT.wasm INPUT.c|INPUT.o|INPUT.a ..." >&2
+  echo "Usage: $0 [--spawn] NEW_OUTPUT.wasm INPUT.c|INPUT.o|INPUT.a ..." >&2
   exit 2
 fi
 output=$1
@@ -14,7 +19,9 @@ if [[ -e "$output" || -L "$output" ]]; then
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 opt=${WASM_OPT:-wasm-opt}
-"$opt" --version | grep -Eq '^wasm-opt version 133([[:space:]]|$)'
+if ! "$spawn_only"; then
+  "$opt" --version | grep -Eq '^wasm-opt version 133([[:space:]]|$)'
+fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/ashell-fork.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 for source in "$@"; do
@@ -32,11 +39,26 @@ done
 source "$here/wasi-env.sh" "$work" || exit
 overlay=$ASHELL_WASI_OVERLAY
 module=$work/guest.wasm
-"$CC" -O2 "${ashell_wasi_cppflags[@]}" -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN "$@" \
-  "$overlay"/{process,signals,fork,accounts,resources,cwd,fd-flags}.c "$here/permissions.c" \
-  -Wl,--wrap=fcntl,--wrap=chdir,--wrap=chmod,--wrap=fchmod \
-  -Wl,--wrap=__wasilibc_find_relpath,--wrap=__wasilibc_find_relpath_alloc \
-  -Wl,--export=__stack_pointer "${ashell_wasi_libs[@]}" -lsetjmp -o "$module"
+process_flags=(-DASHELL_WASI_IMAGE_SPAWN)
+process_sources=("$overlay"/{process,signals}.c)
+link_flags=("-Wl,--wrap=fcntl")
+if "$spawn_only"; then
+  process_sources+=("$overlay/fd-flags.c")
+else
+  process_flags+=(-DASHELL_WASI_IMAGE_EXEC)
+  process_sources+=("$overlay"/{fork,accounts,resources,cwd,fd-flags}.c "$here/permissions.c")
+  link_flags+=("-Wl,--wrap=chdir,--wrap=chmod,--wrap=fchmod"
+    "-Wl,--wrap=__wasilibc_find_relpath,--wrap=__wasilibc_find_relpath_alloc"
+    "-Wl,--export=__stack_pointer")
+  ashell_wasi_libs+=(-lsetjmp)
+fi
+"$CC" -O2 "${ashell_wasi_cppflags[@]}" "${process_flags[@]}" "$@" "${process_sources[@]}" \
+  "${link_flags[@]}" "${ashell_wasi_libs[@]}" -o "$module"
+
+if "$spawn_only"; then
+  (set -o noclobber; cat "$module" > "$output")
+  exit
+fi
 "$opt" "$module" -O2 --asyncify --pass-arg=asyncify-imports@ashell_v1.process_fork \
   -o "$work/async.wasm"
 rustup run "$(<"$here/rust-toolchain-version")" cargo run --locked --release \

@@ -19,7 +19,7 @@ sh ports/xxhsum/test.sh wasmtime run --dir=. /tmp/xxhsum-build/xxhsum.wasm
 sh ports/xxhsum/test.sh wasmkit /path/to/xxhsum.wasm
 ```
 
-The smoke test checks known checksums for file and stdin input, successful manifest verification, and failure after the file changes. The upstream benchmark uses WASI SDK's emulated process clock, which measures elapsed time.
+The recipe uses the [shared WASI compiler environment](../../rust-pkg/README.md#cross-compile-with-configure-and-make) and leaves the final link to the upstream Makefile. The smoke test checks known checksums for file and stdin input, successful manifest verification, and failure after the file changes. The upstream benchmark uses WASI SDK's emulated process clock, which measures elapsed time.
 
 ## Redistribution
 

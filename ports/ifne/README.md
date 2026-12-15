@@ -4,13 +4,13 @@
 
 ## Build and test
 
-Set `WASI_SDK_PATH` and `ASHELL_SOURCE` as described in the [shared WASI setup](../../rust-pkg/README.md#set-up-once). With Bash and wasm-tools available, build from the repository root:
+Set `WASI_SDK_PATH` and `ASHELL_SOURCE` to the SDK 34 directory and the pinned overlay checkout as described in the [spawn linker setup](../../rust-pkg/README.md#link-a-command-that-uses-posix-spawn). With Bash and wasm-tools available, build from the repository root:
 
 ```sh
 bash ports/ifne/build.sh /tmp/ifne-build
 ```
 
-The output directory must be new. It contains the verified release archive, build inputs, `ifne.wasm` and `SHA256SUMS`. For an offline rebuild, pass the verified archive as the second argument. Build again into a second new directory and compare the two `SHA256SUMS` files.
+The output directory must be new. It contains the verified release archive, patched source tree, `ifne.wasm` and `SHA256SUMS`. For an offline rebuild, pass the verified archive as the second argument. Build again into a second new directory and compare the two `SHA256SUMS` files.
 
 For a native control, extract the original archive, run `make ifne` in the extracted directory, and pass the absolute path of that executable to `sh ports/ifne/test.sh`. On an a-Shell integration build with the process overlay, run the same fixture from a writable directory:
 
@@ -20,7 +20,7 @@ sh /path/to/ports/ifne/test.sh wasmkit /path/to/ifne.wasm
 
 The smoke test checks byte-for-byte transfer of a stream larger than a pipe buffer, the two conditional modes, arguments, working directory, environment, exit status, and a missing executable. It uses registered `cat` and `sh` commands. Set `IFNE_TEST_SHELL=dash` if that is the registered shell name.
 
-The port changes the stock `fork` and `execvp` path to `posix_spawnp` with file actions. It uses the SDK's process spawn, pipe and wait support. A plain WASI Preview 1 host lacks those imports. Patch baseline on pristine moreutils is zero files and zero changed lines. This port adds one patch to one source file (25 insertions, 20 deletions).
+The port changes the stock `fork` and `execvp` path to `posix_spawnp` with file actions. The shared linker runs in `--spawn` mode and provides the SDK's process spawn, pipe and wait support. A plain WASI Preview 1 host lacks those imports. Patch baseline on pristine moreutils is zero files and zero changed lines. This port adds one patch to one source file (25 insertions, 20 deletions).
 
 ## Redistribution
 
