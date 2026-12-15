@@ -121,7 +121,7 @@ The table counts tracked upstream patch files and their added/deleted lines on t
 | --- | --- | --- | --- | --- |
 | Bash #100 | `4d164c6` | 0 (+0/−0) | 0 (+0/−0) | Shared packer and fork indexer; release build uses an envp shim, signal safepoints and standard EH. |
 | Zsh #101 | `ea454af` (build at `53e1b7c`) | 0 (+0/−0) | 0 (+0/−0) | Shared packer and fork indexer; release build adds function-pointer cast emulation for ZLE and uses numeric EH. |
-| GnuPG #106 | `94a8b0a` | 2 (+47/−93) | 2 (+47/−93) | Shared SDK environment and indexed link for `gpg` and `gpg-agent`; patches select the Assuan pipe agent. |
+| GnuPG #106 | `94a8b0a` | 2 (+47/−93) | 2 (+49/−97) | The shared SDK links both commands. The patches select the Assuan pipe agent and restrict the private key directory to its owner. |
 | Lynx #107 | `7498df5` | 2 (+25/−1) | 2 (+25/−1) | Already calls the shared indexed linker; patches route HTTPS through an indexed curl child and restrict unsupported commands. |
 | Perl #108 | `a2224b0` | 2 (+28/−43) | 2 (+28/−43) | Shared fork indexer in standard EH mode; the wasi-perl recipe owns linker symbol exports and the XS loader. |
 | GNU timeout #105 | `95035e7` | 0 (+0/−0) | 0 (+0/−0) | Coreutils uses the shared SDK environment and passes Automake's link inputs to the indexed linker. |
