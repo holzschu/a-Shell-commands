@@ -2,7 +2,7 @@
 # Build upstream GNU Bash as a standalone GPL pkg payload, never as an app resource.
 set -euo pipefail
 if [ "$#" != 4 ]; then
-  printf 'Usage: %s CATALOG WORK_DIRECTORY APP_OVERLAY_DIRECTORY APP_OVERLAY_COMMIT\n' "$0" >&2
+  printf 'Usage: %s CATALOG WORK_DIRECTORY APP_OVERLAY_CHECKOUT APP_OVERLAY_COMMIT\n' "$0" >&2
   exit 2
 fi
 catalog=$1
@@ -19,11 +19,7 @@ source_url="https://ftp.gnu.org/gnu/bash/bash-$version.tar.gz"
 [[ "$overlay_commit" =~ ^[0-9a-f]{40}$ ]]
 for path in "$catalog" "$work" "$overlay" "$sdk" "$wasm_opt" "$recipe_dir"; do [[ "$path" = /* && "$path" != *[[:space:]]* ]]; done
 overlay_repo=$(git -C "$overlay" rev-parse --show-toplevel)
-[[ $(git -C "$overlay_repo" rev-parse HEAD) = "$overlay_commit" ]]
-if [[ ! "$overlay" -ef "$overlay_repo/wasm-process" ]]; then
-  printf '%s\n' 'APP_OVERLAY_DIRECTORY must name the pinned repository wasm-process directory.' >&2
-  exit 1
-fi
+[[ $(<"$recipe_dir/process-overlay-version") = "$overlay_commit" ]]
 if ! IFS= read -r sdk_version < "$sdk/VERSION" || [[ "$sdk_version" != 34.0 ]]; then
   printf '%s\n' 'WASI_SDK_PATH must point to WASI SDK 34.0.' >&2
   exit 1
@@ -35,8 +31,10 @@ trap 'tail -n 80 "$work/build.log" >&3' EXIT
 run=$(mktemp -d "$work/bash.XXXXXXXX")
 # Compile the same tracked bytes that this package ships as corresponding source.
 git -C "$overlay_repo" archive --format=tar "$overlay_commit" LICENSE wasm-process > "$run/ashell-overlay.tar"
-tar -xf "$run/ashell-overlay.tar" -C "$run"
-overlay="$run/wasm-process"
+# shellcheck source=./wasi-env.sh
+ASHELL_SOURCE="$overlay_repo"
+source "$recipe_dir/wasi-env.sh" "$run" || exit
+overlay=$ASHELL_WASI_OVERLAY
 archive="$work/bash-$version.tar.gz"
 if [[ ! -f "$archive" ]]; then
   curl --fail --silent --show-error --location --retry 3 --max-time 120 "$source_url" -o "$run/bash-$version.tar.gz"
@@ -48,14 +46,12 @@ tar -xzf "$archive" -C "$run"
 source="$run/bash-$version"
 export LC_ALL=C SOURCE_DATE_EPOCH=0
 
-cc="$sdk/bin/clang"
-cppflags=("-I$overlay/include" -D_DEFAULT_SOURCE -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID
-  -D_WASI_EMULATED_MMAN -D_WASI_EMULATED_PROCESS_CLOCKS)
-link_flags=-Wl,--wrap=fcntl,--wrap=chdir,--wrap=__wasilibc_find_relpath,--wrap=__wasilibc_find_relpath_alloc,--export=__stack_pointer
+cc=$CC
+link_flags=("${ashell_wasi_process_ldflags[@]}" "${ashell_wasi_fork_ldflags[@]}")
 objects=()
-for input in "$overlay"/*.c; do
+for input in "${ashell_wasi_process_sources[@]}" "${ashell_wasi_fork_sources[@]}" "$overlay"/{mktemp,tty}.c; do
   object="$run/$(basename "$input" .c).o"
-  "$cc" "${cppflags[@]}" -O2 -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN \
+  "$cc" "${ashell_wasi_cppflags[@]}" -O2 -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN \
     -DASHELL_WASI_SIGNAL_SAFEPOINTS -c "$input" -o "$object"
   objects+=("$object")
 done
@@ -71,18 +67,17 @@ cd "$run/build"
 # SDK 34 implements allocating getcwd and plain SJLJ, not POSIX sigsetjmp.
 # Configure cannot run those probes during cross-compilation.
 bash_cv_getcwd_malloc=yes bash_cv_func_sigsetjmp=missing \
-  CC="$cc" CC_FOR_BUILD=cc AR="$sdk/bin/llvm-ar" RANLIB="$sdk/bin/llvm-ranlib" \
-  CPPFLAGS="${cppflags[*]}" \
+  CC_FOR_BUILD=cc \
   CFLAGS="-O2 -g0 -std=gnu17 -ffile-prefix-map=$run=/build -mllvm -wasm-enable-sjlj -fsanitize-coverage=trace-pc" \
-  LDFLAGS="$link_flags" \
-  LIBS="$run/libashell-process.a -lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-mman -lwasi-emulated-process-clocks -lsetjmp" \
-  "$source/configure" --build="$(bash "$source/support/config.guess")" --host=wasm32-unknown-wasi \
+  LDFLAGS="${link_flags[*]}" \
+  LIBS="$run/libashell-process.a $LIBS -lsetjmp" \
+  "$source/configure" --build="$(bash "$source/support/config.guess")" --host="$ASHELL_WASI_HOST" \
   --disable-nls --enable-job-control --disable-readline --disable-net-redirections \
   --disable-process-substitution --disable-coprocesses --without-bash-malloc
 # These upstream fallback branches omit headers used by the code they compile.
 make -C lib/sh ADDON_CFLAGS="-include $PWD/config.h -include bashintl.h -include error.h" netopen.o
 make -C lib/sh ADDON_CFLAGS='-include errno.h' winsize.o
-make -j2 LDFLAGS="$link_flags $run/wasi-main-envp.o" bash
+make -j2 LDFLAGS="${link_flags[*]} $run/wasi-main-envp.o" bash
 
 # Asyncify without optimization can exceed WasmKit's interpreter frame limit.
 "$wasm_opt" bash -O2 --all-features --disable-compact-imports --asyncify \
@@ -96,7 +91,7 @@ tar -xzf "$archive" -C "$run/pristine"
 diff -qr "$source" "$run/pristine/bash-$version"
 sources="$catalog/sources"
 cp "$archive" "$source/COPYING" "$recipe_dir/gnu-bash.sh" "$recipe_dir/wasi-main-envp.c" \
-  "$recipe_dir/rust-toolchain-version" "$sources/"
+  "$recipe_dir/"{build.py,wasi-env.sh,root.c,permissions.c,process-overlay-version,rust-toolchain-version} "$sources/"
 mkdir -p "$sources/fork-profile/src"
 cp "$recipe_dir/fork-profile/"{Cargo.toml,Cargo.lock} "$sources/fork-profile/"
 cp "$recipe_dir/fork-profile/src/main.rs" "$sources/fork-profile/src/"
