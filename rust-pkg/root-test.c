@@ -17,7 +17,11 @@ extern char **environ;
 
 static void read_byte(int fd, char expected) {
     char byte;
-    CHECK(read(fd, &byte, 1) == 1 && byte == expected, "read marker");
+    CHECK(read(fd, &byte, 1) == 1, "read marker");
+    if (byte != expected) {
+        fprintf(stderr, "expected marker %c, read %c\n", expected, byte);
+        exit(1);
+    }
 }
 
 static void open_marker(const char *path, char marker, const char *label) {
@@ -97,6 +101,8 @@ int main(int argc, char **argv) {
     CHECK(chdir("../..") == -1 && errno == ENOTCAPABLE, "blocked parent escape");
     CHECK(posix_spawn(&child, "../image", NULL, NULL, args, environ) == 0 && child == 23, "spawn via parent");
     CHECK(execve("../bad-image", args, environ) == -1 && errno == ENOEXEC, "exec via parent");
+    CHECK(chdir("/before/sub") == 0, "enter directory before ancestor rename");
+    open_marker("../marker", 'y', "parent after ancestor rename");
     char deep[162];
     memset(deep, 'd', sizeof(deep) - 1);
     deep[0] = '/';

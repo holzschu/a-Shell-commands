@@ -31,8 +31,12 @@ function lookup(fd, path) {
     if (mode === 'error') assert.fail('root probe error reached a host path operation');
     if (path.length > 255) return { error: nameTooLong };
     if (path === 'io-error') return { error: io };
+    // Between chdir and the first subsequent lookup, rename the ancestor and
+    // put a different tree at its old name. The cwd handle follows the move.
+    if (current === 'before/sub') current = 'after/sub';
+    if (fd === cwd && current === 'lost') return { error: noent };
     const components = fd === cwd && current ? current.split("/") : [];
-    const floor = components.length;
+    const floor = tagged ? 0 : components.length;
     for (const component of path.split("/")) {
         if (!component || component === ".") continue;
         if (component === "..") {
@@ -45,8 +49,8 @@ function lookup(fd, path) {
         }
     }
     const name = components.join("/");
-    if (['', 'sub', 'lost', 'd'.repeat(160)].includes(name)) return { name, type: directory };
-    if (['marker', 'sub/marker', 'sub/nested/marker', 'image', 'bad-image'].includes(name)) return { name, type: regular };
+    if (['', 'sub', 'before/sub', 'lost', 'd'.repeat(160)].includes(name)) return { name, type: directory };
+    if (['marker', 'before/marker', 'after/marker', 'sub/marker', 'sub/nested/marker', 'image', 'bad-image'].includes(name)) return { name, type: regular };
     return { error: noent };
 }
 
@@ -84,7 +88,7 @@ instance = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(modul
             if (entry.error) return entry.error;
             assert.equal(entry.type, regular);
             assert.equal(rights, 2n, "open honors inheriting rights");
-            marker = { 'sub/marker': 's', 'sub/nested/marker': 'n' }[entry.name] || 'm';
+            marker = { 'before/marker': 'x', 'after/marker': 'y', 'sub/marker': 's', 'sub/nested/marker': 'n' }[entry.name] || 'm';
             put(out, 10);
             return 0;
         },
