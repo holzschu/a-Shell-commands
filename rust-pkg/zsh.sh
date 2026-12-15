@@ -56,26 +56,36 @@ tar -xf "$ncurses_archive" -C "$work"
 source="$work/zsh-$zsh_version"
 term_source="$work/ncurses-$ncurses_version"
 
-cc=("$sdk/bin/clang" --target=wasm32-unknown-wasip1)
-export AR="$sdk/bin/llvm-ar" RANLIB="$sdk/bin/llvm-ranlib"
-flags=("-I$overlay/include" -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_PROCESS_CLOCKS -D_WASI_EMULATED_MMAN)
+[[ $overlay_commit == "$(<"$recipe/process-overlay-version")" ]]
+export ASHELL_SOURCE
+ASHELL_SOURCE=$(git -C "$overlay" rev-parse --show-toplevel)
+source "$recipe/wasi-env.sh" "$work" || exit
+overlay_source=$ASHELL_WASI_OVERLAY
+cc=("$CC" --target=wasm32-unknown-wasip1)
+flags=("${ashell_wasi_cppflags[@]}")
 objects=()
-for unit in accounts cwd fd-flags fork identity mktemp open-null process resources signals tty; do
-  object="$work/$unit.o"
-  "${cc[@]}" -O2 -std=c17 "${flags[@]}" -D_DEFAULT_SOURCE -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN \
-    -c "$overlay/$unit.c" -o "$object"
+for input in "${ashell_wasi_process_sources[@]}" "${ashell_wasi_fork_sources[@]}" "$overlay_source"/{mktemp,tty,open-null}.c; do
+  object="$work/$(basename "$input" .c).o"
+  # Preserve Zsh's closed-stdin /dev/null handling around the shared open handler.
+  extra=()
+  case $input in
+    */open-null.c) extra=(-D__real_open=ashell_zsh_metadata_open) ;;
+    */permissions.c) extra=(-D__wrap_open=ashell_zsh_metadata_open) ;;
+  esac
+  "${cc[@]}" -O2 -std=c17 "${flags[@]}" -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN \
+    ${extra[@]+"${extra[@]}"} -c "$input" -o "$object"
   objects+=("$object")
 done
 "$AR" rcs "$work/libashell-process.a" "${objects[@]}"
 export CC="${cc[*]}" CPPFLAGS="${flags[*]}" CFLAGS="-O2 -g0 -ffile-prefix-map=$work=/build"
 # The interactive terminfo lookup can nest two 32 KiB buffers plus other
 # frames. With wasm-ld's 64 KiB default, its next libc path lookup traps.
-export LDFLAGS='-Wl,-z,stack-size=262144,--wrap=chdir,--wrap=fcntl,--wrap=open,--wrap=__wasilibc_find_relpath,--wrap=__wasilibc_find_relpath_alloc'
-export LIBS="$work/libashell-process.a -lwasi-emulated-getpid -lwasi-emulated-signal -lwasi-emulated-process-clocks -lwasi-emulated-mman"
+export LDFLAGS="-Wl,-z,stack-size=262144 ${ashell_wasi_process_ldflags[*]} ${ashell_wasi_fork_ldflags[*]}"
+export LIBS="$work/libashell-process.a $LIBS"
 
 mkdir -p "$work/terminal" "$work/shell"
 cd "$work/terminal"
-"$term_source/configure" --host=wasm32-unknown-wasi --build="$(sh "$term_source/config.guess")" \
+"$term_source/configure" --host="$ASHELL_WASI_HOST" --build="$(sh "$term_source/config.guess")" \
   --with-normal --without-shared --without-debug \
   --without-ada --without-cxx --without-cxx-binding --without-manpages --without-progs --without-tests \
   --with-termlib --disable-db-install --with-fallbacks=vt100,xterm,xterm-256color > configure.out 2>&1 || { tail -80 configure.out >&2; exit 1; }
@@ -85,8 +95,8 @@ cd "$work/shell"
 # WASI's getrusage links but lacks ru_maxrss, which Zsh needs for this path.
 # Select Zsh's existing times(2) fallback rather than advertising partial rusage.
 ac_cv_func_getrusage=no CPPFLAGS="$CPPFLAGS -I$work/terminal/include" CFLAGS="$CFLAGS -mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=true" \
-  LDFLAGS="$LDFLAGS -Wl,--export-if-defined=__stack_pointer -L$work/terminal/lib" LIBS="$LIBS -lsetjmp" \
-  "$source/configure" --host=wasm32-unknown-wasi --build="$(sh "$source/config.guess")" \
+  LDFLAGS="$LDFLAGS -L$work/terminal/lib" LIBS="$LIBS -lsetjmp" \
+  "$source/configure" --host="$ASHELL_WASI_HOST" --build="$(sh "$source/config.guess")" \
     --disable-dynamic --disable-gdbm --disable-pcre --with-term-lib='tinfow ncursesw' \
     --enable-fndir=/share/zsh/functions --disable-site-fndir --enable-scriptdir=/share/zsh/scripts > configure.out 2>&1 || { tail -80 configure.out >&2; exit 1; }
 # Zsh's signames generator invokes CPP directly without CPPFLAGS.
@@ -115,7 +125,7 @@ cp "$term_source/COPYING" "$share/COPYING.ncurses"
 cp "$(git -C "$overlay" rev-parse --show-toplevel)/LICENSE" "$share/LICENSE.ashell"
 mkdir -p "$catalog/sources"
 cp "$share/"{LICENCE.zsh,COPYING.ncurses,LICENSE.ashell} "$catalog/sources/"
-cp "$recipe/"{zsh.sh,zsh-launcher.sh} "$catalog/sources/"
+cp "$recipe/"{zsh.sh,zsh-launcher.sh,wasi-env.sh,permissions.c,root.c,process-overlay-version} "$catalog/sources/"
 launcher_sha=$(shasum -a 256 "$recipe/zsh-launcher.sh" | awk '{print $1}')
 jq -n --arg version "$zsh_version" --arg url "$zsh_url" --arg sha "$zsh_sha" \
   --arg nversion "$ncurses_version" --arg nurl "$ncurses_url" --arg nsha "$ncurses_sha" --arg overlay "$overlay_commit" \
