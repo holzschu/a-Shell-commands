@@ -541,9 +541,68 @@ def data_main(
         raise typer.Exit(130) from None
 
 
+def inspect_catalog(catalog: Path) -> str:
+    packages = (catalog / "list").read_text().splitlines()
+    if not packages or any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name) for name in packages):
+        raise ValueError("Invalid catalog package list")
+
+    installers = [path.name for path in (catalog / "packages").iterdir() if path.is_file()]
+    receipts = [path.stem for path in (catalog / "receipts").glob("*.json") if path.is_file()]
+    if sorted(packages) != sorted(installers) or sorted(packages) != sorted(receipts):
+        raise ValueError("Catalog package list, installers and receipts must agree")
+
+    rows = ["| Package | Bytes | SHA-256 |", "| --- | ---: | --- |"]
+    for name in packages:
+        receipt = json.loads((catalog / "receipts" / f"{name}.json").read_text())
+        if not isinstance(receipt, dict) or receipt.get("name") != name:
+            raise ValueError(f"{name}: invalid package receipt")
+
+        # Both executable writers set target; pack-data omits it.
+        has_executable = any(key in receipt for key in ("target", "sha256", "bytes"))
+        if has_executable:
+            if receipt.get("target") != TARGET:
+                raise ValueError(f"{name}: invalid or missing executable target")
+            rows.append(inspect_payload(catalog, name, receipt, "", "wasm"))
+        if not has_executable or "data_sha256" in receipt or "data_bytes" in receipt:
+            rows.append(inspect_payload(catalog, name, receipt, "data_", "tar.gz"))
+    return "\n".join(rows)
+
+
+def inspect_payload(catalog: Path, name: str, receipt: dict, prefix: str, suffix: str) -> str:
+    digest_key, bytes_key = f"{prefix}sha256", f"{prefix}bytes"
+    digest, expected_size = receipt.get(digest_key), receipt.get(bytes_key)
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError(f"{name}: invalid or missing {digest_key}")
+    if type(expected_size) is not int or expected_size <= 0:
+        raise ValueError(f"{name}: invalid or missing {bytes_key}")
+
+    filename = f"{digest}.{suffix}"
+    with (catalog / "artifacts" / filename).open("rb") as artifact:
+        size = os.fstat(artifact.fileno()).st_size
+        if size != expected_size:
+            raise ValueError(f"{name}: byte count mismatch for {filename}: expected {expected_size}, got {size}")
+        if hashlib.file_digest(artifact, "sha256").hexdigest() != digest:
+            raise ValueError(f"{name}: SHA-256 mismatch for {filename}")
+    label = f"{name} data" if prefix else name
+    return f"| {label} | {size} | {digest} |"
+
+
+def inspect_main(catalog: Path):
+    """Verify every package payload and print its size and SHA-256."""
+    try:
+        print(inspect_catalog(catalog))
+    except BrokenPipeError:
+        raise typer.Exit(0) from None
+    except (ValueError, OSError) as error:
+        console.print(f"Error: {error}", markup=False)
+        raise typer.Exit(1) from None
+    except KeyboardInterrupt:
+        raise typer.Exit(130) from None
+
+
 if __name__ == "__main__":
-    if sys.argv[1:2] in (["pack-wasm"], ["pack-data"]):
-        command = sys.argv.pop(1)
-        typer.run(artifact_main if command == "pack-wasm" else data_main)
+    commands = {"pack-wasm": artifact_main, "pack-data": data_main, "inspect-catalog": inspect_main}
+    if sys.argv[1:2] and sys.argv[1] in commands:
+        typer.run(commands[sys.argv.pop(1)])
     else:
         app()

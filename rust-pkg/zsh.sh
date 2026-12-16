@@ -118,13 +118,13 @@ for function in compinit add-zsh-hook colors is-at-least vcs_info _darcs; do
 done
 # _darcs is distributed as source, separately from the Zsh binary.
 cmp "$source/Completion/Unix/Command/_darcs" "$share/functions/_darcs"
-curl -fLSs https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt -o "$share/GPL-2.0.txt"
+cp "$recipe/GPL-2.0.txt" "$share/GPL-2.0.txt"
 printf '%s  %s\n' edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6 "$share/GPL-2.0.txt" | shasum -a 256 -c -
 cp "$source/LICENCE" "$share/LICENCE.zsh"
 cp "$term_source/COPYING" "$share/COPYING.ncurses"
 cp "$(git -C "$overlay" rev-parse --show-toplevel)/LICENSE" "$share/LICENSE.ashell"
 mkdir -p "$catalog/sources"
-cp "$share/"{LICENCE.zsh,COPYING.ncurses,LICENSE.ashell} "$catalog/sources/"
+cp "$share/"{LICENCE.zsh,COPYING.ncurses,LICENSE.ashell,GPL-2.0.txt} "$catalog/sources/"
 cp "$recipe/"{zsh.sh,zsh-launcher.sh,wasi-env.sh,permissions.c,root.c,process-overlay-version} "$catalog/sources/"
 launcher_sha=$(shasum -a 256 "$recipe/zsh-launcher.sh" | awk '{print $1}')
 jq -n --arg version "$zsh_version" --arg url "$zsh_url" --arg sha "$zsh_sha" \

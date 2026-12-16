@@ -115,6 +115,8 @@ The GNU build uses `rust-pkg/gnulib-wasi.c` only in the package's private archiv
 
 `build.py pack-data DIRECTORY --name NAME --source CATALOG --provenance PINS.json` uses the same archive and installer for packages with no executable or launcher. The private Zsh catalog includes the [optional interactive kit](zsh-kit.md), which is installed separately from Zsh and its completion data.
 
+`uv run rust-pkg/build.py inspect-catalog CATALOG` verifies every package receipt against the catalog and its payloads before emitting the CI summary. Run `bash rust-pkg/check-catalog.sh NEW_ABSOLUTE_WORK_DIRECTORY` to exercise the inspection CLI with generated catalogs.
+
 ## Existing port baseline
 
 The table counts tracked upstream patch files and their added/deleted lines on the named PR heads before and after the SDK change. To reproduce a row, list the files applied by the recipe at its commit and pipe each `git show COMMIT:path/to/file.patch` to `git apply --numstat`. Sum the additions and deletions separately. The metric includes patched build-system files and bundled dependency patches; custom shims, build-script edits, generated files and patches already in source archives are outside the count.
