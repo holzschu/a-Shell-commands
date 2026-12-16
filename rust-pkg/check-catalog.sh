@@ -11,13 +11,18 @@ mkdir "$work"
 mkdir "$work/tree"
 printf '\x00asm\x01\x00\x00\x00' > "$work/empty.wasm"
 printf 'sample data\n' > "$work/tree/readme"
-printf '{}\n' > "$work/pins.json"
+printf '%s\n' '{"upstream":{"target":"source","sha256":"source digest","bytes":42}}' > "$work/pins.json"
+cat > "$work/launcher.sh" <<'LAUNCHER'
+#!/bin/sh
+exec wasmkit "$HOME/Documents/bin/mixed.wasm3" "$@"
+LAUNCHER
 catalog=$work/catalog
 
 uv run "$recipe/build.py" pack-wasm "$work/empty.wasm" --name executable \
   --source "$catalog" --provenance "$work/pins.json" > "$work/executable.json"
 uv run "$recipe/build.py" pack-wasm "$work/empty.wasm" --name mixed \
-  --source "$catalog" --provenance "$work/pins.json" --data-tree "$work/tree" > "$work/mixed.json"
+  --source "$catalog" --provenance "$work/pins.json" --data-tree "$work/tree" \
+  --launcher "$work/launcher.sh" > "$work/mixed.json"
 uv run "$recipe/build.py" pack-data "$work/tree" --name data-only \
   --source "$catalog" --provenance "$work/pins.json" > "$work/data-only.json"
 
@@ -35,6 +40,14 @@ uv run "$recipe/build.py" pack-data "$work/tree" --name data-only \
 inspect "$work/data-only" > "$work/data-only.out"
 grep -Fq '| data-only data |' "$work/data-only.out"
 test "$(wc -l < "$work/data-only.out")" -eq 3
+jq -e --slurpfile pins "$work/pins.json" '.upstream == $pins[0].upstream' \
+  "$catalog/receipts/data-only.json" > /dev/null
+mkdir "$work/custom-origin"
+cp -R "$catalog/." "$work/custom-origin/"
+sed 's@^        origin=.*@        origin=https://example.invalid/mirror/pkg/@' \
+  "$catalog/packages/mixed" > "$work/custom-origin/packages/mixed"
+inspect "$work/custom-origin" > "$work/custom-origin.out"
+cmp "$work/valid.out" "$work/custom-origin.out"
 printf '%s\n' 'PASS executable, mixed and data-only (including a data-only catalog)'
 
 reject_catalog() {
@@ -88,3 +101,25 @@ sed "s/$digest/$bad_digest/g" "$catalog/packages/executable" > "$bad_header/pack
 reject_catalog wrong-core-header 'executable: expected a core WebAssembly module'
 reject_receipt absent-mixed-data-pair mixed 'del(.data_sha256, .data_bytes)' 'mixed: installer payloads disagree with receipt'
 reject_receipt absent-mixed-executable mixed 'del(.target, .sha256, .bytes)' 'mixed: installer payloads disagree with receipt'
+
+for suffix in wasm tar.gz; do
+  scenario="wrong-download-$suffix"
+  mkdir "$work/$scenario"
+  cp -R "$catalog/." "$work/$scenario/"
+  sed "/curl /s@/artifacts/[0-9a-f]*\\.$suffix\"@/artifacts/$bad_digest.$suffix\"@" \
+    "$catalog/packages/mixed" > "$work/$scenario/packages/mixed"
+  grep -Fq "/artifacts/$bad_digest.$suffix\"" "$work/$scenario/packages/mixed"
+  reject_catalog "$scenario" 'mixed: installer downloads disagree with receipt'
+done
+
+printf '%s\n' '{"target":"wasm32-wasip1","data_bytes":42}' > "$work/reserved-pins.json"
+if uv run "$recipe/build.py" pack-data "$work/tree" --name reserved \
+    --source "$work/reserved-catalog" --provenance "$work/reserved-pins.json" \
+    > "$work/reserved-pins.out" 2> "$work/reserved-pins.err"; then
+  printf '%s\n' 'FAIL reserved-provenance: pack-data accepted payload fields' >&2
+  exit 1
+fi
+test ! -e "$work/reserved-catalog"
+test ! -s "$work/reserved-pins.out"
+grep -Fq 'Reserved payload fields in provenance: data_bytes, target' "$work/reserved-pins.err"
+printf '%s\n' 'PASS reserved-provenance'

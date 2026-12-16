@@ -368,7 +368,7 @@ def emit_catalog(
     digest = None
     if data is not None:
         digest = receipt["sha256"]
-        if data[:8] != b"\0asm\x01\0\0\0" or hashlib.sha256(data).hexdigest() != digest:
+        if not data.startswith(CORE_WASM_HEADER) or hashlib.sha256(data).hexdigest() != digest:
             raise ValueError("Expected a core WebAssembly module matching the receipt")
     elif data_tree is None or launcher is not None:
         raise ValueError("Data-only packages require a data tree and no launcher")
@@ -518,6 +518,9 @@ def read_provenance(name: str, provenance: Path) -> dict:
     pins = json.loads(provenance.read_bytes())
     if not isinstance(pins, dict):
         raise TypeError("Provenance must be a JSON object")
+    reserved = pins.keys() & {"target", "sha256", "bytes", "data_sha256", "data_bytes"}
+    if reserved:
+        raise ValueError(f"Reserved payload fields in provenance: {', '.join(sorted(reserved))}")
     return pins
 
 
@@ -569,13 +572,22 @@ def inspect_catalog(catalog: Path) -> str:
 
         # Compare the declarations in main before the first guard. Older installers
         # have a different header, and the later body can contain custom settings.
-        expected = installer(name, receipt.get("sha256"), None, receipt.get("data_sha256"))
-        actual = (catalog / "packages" / name).read_text()
         entry = "\nmain() {\n"
-        setup, guard, _ = expected.partition(entry)[2].partition("\n    if ")
-        if not guard or not actual.partition(entry)[2].startswith(setup + guard):
+        expected = installer(name, receipt.get("sha256"), None, receipt.get("data_sha256")).partition(entry)[2]
+        actual = (catalog / "packages" / name).read_text().partition(entry)[2]
+        setup, guard, _ = expected.partition("\n    if ")
+        if not guard or not actual.startswith(setup + guard):
             raise ValueError(f"{name}: installer payloads disagree with receipt")
+        if installer_downloads(actual) != installer_downloads(expected):
+            raise ValueError(f"{name}: installer downloads disagree with receipt")
     return "\n".join(rows)
+
+
+def installer_downloads(body: str) -> list[str]:
+    # The generator writes the launcher or receipt after all downloads.
+    # Its origin assignment is separate from the canonical curl lines.
+    downloads = body.partition("\n    printf '%s' ")[0]
+    return [line for line in downloads.splitlines() if line.lstrip().startswith("curl ")]
 
 
 def inspect_payload(catalog: Path, name: str, receipt: dict, prefix: str, suffix: str) -> str:
