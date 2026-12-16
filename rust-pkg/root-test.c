@@ -44,17 +44,30 @@ int main(int argc, char **argv) {
     char *args[] = {"/image", NULL};
     struct stat status;
     pid_t child;
-    if (strcmp(argv[1], "legacy") == 0) {
+    int check_legacy_cwd = strcmp(argv[1], "legacy-cwd") == 0;
+    if (check_legacy_cwd || strcmp(argv[1], "legacy") == 0) {
+        char cwd[5];
+        if (check_legacy_cwd) {
+            CHECK(getcwd(cwd, sizeof(cwd)) == cwd && strcmp(cwd, "/") == 0,
+                  "legacy getcwd before chdir");
+        }
         open_marker("/marker", 'm', "legacy open");
         check_marker_metadata();
         CHECK(chdir("/sub") == 0, "legacy chdir");
         open_marker("marker", 's', "legacy relative open");
+        if (check_legacy_cwd) {
+            CHECK(getcwd(cwd, sizeof(cwd)) == NULL && errno == ENOTSUP,
+                  "legacy getcwd after chdir");
+            CHECK(getcwd(NULL, 0) == NULL && errno == ENOTSUP,
+                  "legacy allocated getcwd after chdir");
+        }
         CHECK(chdir("..") == -1 && errno == ENOTCAPABLE, "legacy parent walk stays confined");
         CHECK(posix_spawn(&child, args[0], NULL, NULL, args, environ) == 0, "legacy spawn");
         execve(args[0], args, environ);
         CHECK(0, "legacy exec");
     }
     if (strcmp(argv[1], "error") == 0) {
+        CHECK(getcwd(NULL, 0) == NULL && errno == EIO, "root probe getcwd error");
         // SDK 34 maps lookup failures from its open resolver to ENOENT.
         CHECK(open("/marker", O_RDONLY) == -1 && errno == ENOENT, "root probe open error");
         CHECK(chmod("/marker", 0600) == -1 && errno == EIO, "root probe chmod error");
