@@ -27,6 +27,7 @@ from rich.console import Console
 app = typer.Typer(add_completion=False)
 console = Console(stderr=True)
 TARGET = "wasm32-wasip1"
+CORE_WASM_HEADER = b"\0asm\x01\0\0\0"
 TOOLCHAIN = Path(__file__).with_name("rust-toolchain-version").read_text().strip()
 # rust-embed otherwise embeds runner-local extraction times in Numbat's modules.
 SOURCE_DATE_EPOCH = "0"
@@ -348,7 +349,7 @@ def build(
             )
         artifact = work / "install" / "bin" / f"{binary}.wasm"
         data = artifact.read_bytes()
-        if data[:8] != b"\0asm\x01\0\0\0":
+        if not data.startswith(CORE_WASM_HEADER):
             raise ValueError("Expected a core WebAssembly module; no package published")
         receipt = request | {
             "sha256": hashlib.sha256(data).hexdigest(),
@@ -565,6 +566,15 @@ def inspect_catalog(catalog: Path) -> str:
             rows.append(inspect_payload(catalog, name, receipt, "", "wasm"))
         if not has_executable or "data_sha256" in receipt or "data_bytes" in receipt:
             rows.append(inspect_payload(catalog, name, receipt, "data_", "tar.gz"))
+
+        # Compare the declarations in main before the first guard. Older installers
+        # have a different header, and the later body can contain custom settings.
+        expected = installer(name, receipt.get("sha256"), None, receipt.get("data_sha256"))
+        actual = (catalog / "packages" / name).read_text()
+        entry = "\nmain() {\n"
+        setup, guard, _ = expected.partition(entry)[2].partition("\n    if ")
+        if not guard or not actual.partition(entry)[2].startswith(setup + guard):
+            raise ValueError(f"{name}: installer payloads disagree with receipt")
     return "\n".join(rows)
 
 
@@ -583,6 +593,10 @@ def inspect_payload(catalog: Path, name: str, receipt: dict, prefix: str, suffix
             raise ValueError(f"{name}: byte count mismatch for {filename}: expected {expected_size}, got {size}")
         if hashlib.file_digest(artifact, "sha256").hexdigest() != digest:
             raise ValueError(f"{name}: SHA-256 mismatch for {filename}")
+        if suffix == "wasm":
+            artifact.seek(0)
+            if artifact.read(len(CORE_WASM_HEADER)) != CORE_WASM_HEADER:
+                raise ValueError(f"{name}: expected a core WebAssembly module")
     label = f"{name} data" if prefix else name
     return f"| {label} | {size} | {digest} |"
 

@@ -37,19 +37,24 @@ grep -Fq '| data-only data |' "$work/data-only.out"
 test "$(wc -l < "$work/data-only.out")" -eq 3
 printf '%s\n' 'PASS executable, mixed and data-only (including a data-only catalog)'
 
-reject_receipt() {
-  local scenario=$1 package=$2 edit=$3 message=$4
-  local candidate=$work/$scenario
-  mkdir "$candidate"
-  cp -R "$catalog/." "$candidate/"
-  jq "$edit" "$catalog/receipts/$package.json" > "$candidate/receipts/$package.json"
-  if inspect "$candidate" > "$work/$scenario.out" 2> "$work/$scenario.err"; then
+reject_catalog() {
+  local scenario=$1 message=$2
+  if inspect "$work/$scenario" > "$work/$scenario.out" 2> "$work/$scenario.err"; then
     printf 'FAIL %s: invalid catalog accepted\n' "$scenario" >&2
     exit 1
   fi
   test ! -s "$work/$scenario.out"
   grep -Fq "$message" "$work/$scenario.err"
   printf 'PASS %s\n' "$scenario"
+}
+
+reject_receipt() {
+  local scenario=$1 package=$2 edit=$3 message=$4
+  local candidate=$work/$scenario
+  mkdir "$candidate"
+  cp -R "$catalog/." "$candidate/"
+  jq "$edit" "$catalog/receipts/$package.json" > "$candidate/receipts/$package.json"
+  reject_catalog "$scenario" "$message"
 }
 
 reject_receipt missing-executable-digest mixed 'del(.sha256)' 'mixed: invalid or missing sha256'
@@ -68,10 +73,18 @@ mkdir "$work/wrong-hash"
 cp -R "$catalog/." "$work/wrong-hash/"
 digest=$(jq -r '.sha256' "$catalog/receipts/executable.json")
 printf '\x00asm\x01\x00\x00\x01' > "$work/wrong-hash/artifacts/$digest.wasm"
-if inspect "$work/wrong-hash" > "$work/wrong-hash.out" 2> "$work/wrong-hash.err"; then
-  printf '%s\n' 'FAIL wrong-hash: corrupted artifact accepted' >&2
-  exit 1
-fi
-test ! -s "$work/wrong-hash.out"
-grep -Fq 'executable: SHA-256 mismatch' "$work/wrong-hash.err"
-printf '%s\n' 'PASS wrong-hash'
+reject_catalog wrong-hash 'executable: SHA-256 mismatch'
+
+bad_header=$work/wrong-core-header
+mkdir "$bad_header"
+cp -R "$catalog/." "$bad_header/"
+# A valid component header is still the wrong format for a core module.
+printf '\x00asm\x0d\x00\x01\x00' > "$bad_header/header.wasm"
+bad_digest=$(shasum -a 256 "$bad_header/header.wasm" | awk '{print $1}')
+mv "$bad_header/header.wasm" "$bad_header/artifacts/$bad_digest.wasm"
+jq --arg digest "$bad_digest" '.sha256 = $digest' "$catalog/receipts/executable.json" \
+  > "$bad_header/receipts/executable.json"
+sed "s/$digest/$bad_digest/g" "$catalog/packages/executable" > "$bad_header/packages/executable"
+reject_catalog wrong-core-header 'executable: expected a core WebAssembly module'
+reject_receipt absent-mixed-data-pair mixed 'del(.data_sha256, .data_bytes)' 'mixed: installer payloads disagree with receipt'
+reject_receipt absent-mixed-executable mixed 'del(.target, .sha256, .bytes)' 'mixed: installer payloads disagree with receipt'
