@@ -1,0 +1,85 @@
+--- a/findcmd.c
++++ b/findcmd.c
+@@ -337,6 +337,44 @@
+   return (path);
+ }
+ 
++/* A registered a-Shell command can be executable through the broker even
++   when its bundle placeholder is outside the guest's file namespace. */
++char *
++ashell_bundled_command (const char *name)
++{
++  SHELL_VAR *path;
++  char *appdir, *bin, *element, *candidate;
++  int index, match;
++
++  path = find_variable_tempenv ("PATH");
++  appdir = get_string_value ("APPDIR");
++  if (path == 0 || value_cell (path) == 0 || appdir == 0 || *appdir != '/' ||
++      *name == '\0' || absolute_program (name))
++    return (char *)NULL;
++
++  bin = sh_makepath (appdir, "bin", 0);
++  candidate = (char *)NULL;
++  index = 0;
++  while ((element = extract_colon_unit (value_cell (path), &index)))
++    {
++      match = STREQ (element, bin);
++      free (element);
++      if (match)
++        {
++          candidate = sh_makepath (bin, name, 0);
++          if (exec_name_should_ignore (candidate))
++            {
++              free (candidate);
++              candidate = (char *)NULL;
++            }
++          break;
++        }
++    }
++
++  free (bin);
++  return candidate;
++}
++
+ /* Look for PATHNAME in $PATH.  Returns either the hashed command
+    corresponding to PATHNAME or the first instance of PATHNAME found
+    in $PATH.  If (FLAGS&CMDSRCH_HASH) is non-zero, insert the instance of
+--- a/findcmd.h
++++ b/findcmd.h
+@@ -37,6 +37,7 @@
+ extern char *find_path_file (const char *);
+ extern char *path_value (const char *, int);
+ extern char *search_for_command (const char *, int);
++extern char *ashell_bundled_command (const char *);
+ extern char *user_command_matches (const char *, int, int);
+ extern void setup_exec_ignore (const char *);
+ 
+--- a/execute_cmd.c
++++ b/execute_cmd.c
+@@ -5902,6 +5902,25 @@
+ 
+       if (command == 0)
+ 	{
++	  if (stdpath == 0 && (command = ashell_bundled_command (pathname)))
++	    {
++	      int exec_error;
++
++	      maybe_make_export_env ();
++	      put_command_name_into_env (command);
++	      args = strvec_from_word_list (words, 0, 0, (int *)NULL);
++	      /* The host verifies the exact signed placeholder and its registration. */
++	      execve (command, args, export_env);
++	      exec_error = errno;
++	      if (exec_error != ENOENT)
++	        {
++	          errno = exec_error;
++	          file_error (command);
++	          exit (EX_NOEXEC);
++	        }
++	      free (args);
++	      free (command);
++	    }
+ 	  hookf = find_function (NOTFOUND_HOOK);
+ 	  if (hookf == 0)
+ 	    {

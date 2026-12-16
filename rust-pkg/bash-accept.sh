@@ -25,6 +25,7 @@ parent:one'
   check interrupt 81 'trap:INT'
   check terminate 82 'trap:TERM'
   check exec 0 'exec:ok'
+  check registered 0 'registered:ok'
   test -f upstream.status && grep -Fxq 0 upstream.status && test -f upstream.stderr &&
     test ! -s upstream.stderr && cmp posixpat.right upstream.stdout || failed=1
   exit "$failed"
@@ -48,6 +49,7 @@ run substitution "$@" -c 'v=$(printf one); printf "substitution:%s\n" "$v"'
 run pipeline "$@" -c 'set -o pipefail; printf "one\n" | { IFS= read -r v && printf "%s:two\n" "$v"; } | { IFS= read -r v && printf "%s:three\n" "$v"; }'
 run background "$@" -c '(exit 37) & p=$!; [[ $p =~ ^[1-9][0-9]*$ && $p != $$ ]] || exit 1; wait "$p"; printf "background:%s\n" "$?"'
 run exec "$@" -c 'exec "$1" -c "echo exec:ok"; printf "exec returned\n"; exit 1' _ "$exec_image"
+run registered "$@" -c 'mkdir registered-command.dir && [[ -d registered-command.dir ]] && printf "registered:ok\n"'
 run upstream "$@" posixpat.tests
 # The fork-only compound command installs its trap before publishing readiness.
 # Do not exec a new shell with the asynchronous command's ignored SIGINT.

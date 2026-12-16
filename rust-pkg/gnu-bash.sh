@@ -44,6 +44,8 @@ fi
 printf '%s  %s\n' "$source_digest" "$archive" | shasum -a 256 -c
 tar -xzf "$archive" -C "$run"
 source="$run/bash-$version"
+registered_patch="$recipe_dir/patches/bash-$version-registered-command.patch"
+patch -d "$source" -p1 < "$registered_patch"
 export LC_ALL=C SOURCE_DATE_EPOCH=0
 
 cc=$CC
@@ -88,11 +90,13 @@ CARGO_TARGET_DIR="$work/fork-profile-target" rustup run "$rust_toolchain" cargo 
 # Compare with a fresh extraction, then ship the exact release and build inputs.
 mkdir -p "$run/pristine" "$catalog/sources"
 tar -xzf "$archive" -C "$run/pristine"
+patch -d "$run/pristine/bash-$version" -p1 < "$registered_patch"
 diff -qr "$source" "$run/pristine/bash-$version"
 sources="$catalog/sources"
 cp "$archive" "$source/COPYING" "$recipe_dir/gnu-bash.sh" "$recipe_dir/wasi-main-envp.c" \
   "$recipe_dir/"{build.py,wasi-env.sh,root.c,permissions.c,process-overlay-version,rust-toolchain-version} "$sources/"
-mkdir -p "$sources/fork-profile/src"
+mkdir -p "$sources/fork-profile/src" "$sources/patches"
+cp "$registered_patch" "$sources/patches/"
 cp "$recipe_dir/fork-profile/"{Cargo.toml,Cargo.lock} "$sources/fork-profile/"
 cp "$recipe_dir/fork-profile/src/main.rs" "$sources/fork-profile/src/"
 cp "$run/ashell-overlay.tar" "$sources/"
