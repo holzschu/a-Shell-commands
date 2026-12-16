@@ -38,6 +38,7 @@ if [[ $2 == baseline ]]; then
   grep -Fx 'absolute open after dup2: Not a directory' "$work/tagged.log"
   test "$status" -eq 1
 else
+  run legacy-cwd
   run tagged
   run root-only
   run error

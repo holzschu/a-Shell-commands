@@ -64,10 +64,6 @@ static int read_cwd(char *buffer, size_t capacity) {
 
 static char *retained_getcwd(char *buffer, size_t capacity) {
     if (buffer) {
-        if (!capacity) {
-            errno = EINVAL;
-            return NULL;
-        }
         int result = read_cwd(buffer, capacity);
         if (result == 0) return buffer;
         errno = -result;
@@ -96,6 +92,17 @@ char *__wrap_getcwd(char *buffer, size_t capacity) {
         return NULL;
     }
     if (!pinned) return __real_getcwd(buffer, capacity);
+    if (buffer && !capacity) {
+        errno = EINVAL;
+        return NULL;
+    }
+    // A legacy preopen permits chdir, but the retained handle has no
+    // guest-absolute name without a retained root. Libc's cwd is stale.
+    int root = ashell_process_has_root();
+    if (root <= 0) {
+        errno = root < 0 ? -root : ENOTSUP;
+        return NULL;
+    }
     return retained_getcwd(buffer, capacity);
 }
 

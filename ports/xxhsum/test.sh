@@ -3,9 +3,11 @@
 set -eu
 export LC_ALL=C
 : "${1:?pass the command path or runner followed by the guest path}"
-root="$PWD/.xxhsum-test.$$"
+start=$PWD
+root="$start/.xxhsum-test.$$"
 mkdir "$root"
-trap 'rm -rf "${root:?}"' EXIT
+# a-Shell shares the host cwd with Dash. Leave the fixture before removing it.
+trap 'cd "$start" && rm -rf "${root:?}"' EXIT
 cd "$root"
 
 printf abc > sample

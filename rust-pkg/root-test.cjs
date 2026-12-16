@@ -10,11 +10,12 @@ const root = 2147483646;
 const cwd = 2147483647;
 const badf = 8, io = 29, nameTooLong = 37, noent = 44, noexec = 45, notdir = 54, range = 68, notcapable = 76;
 const directory = 3, regular = 4;
+const legacy = mode === 'legacy' || mode === 'legacy-cwd';
 const tagged = mode === 'tagged' || mode === 'root-only';
 const replaced = new Set();
 let marker;
 let current = '';
-let pinned = false;
+let pinned = mode === 'error';
 let execs = 0;
 let instance;
 const bytes = () => new Uint8Array(instance.exports.memory.buffer);
@@ -26,8 +27,8 @@ function lookup(fd, path) {
     if (replaced.has(fd)) return { error: notdir };
     if (fd !== root && fd !== cwd && fd !== 4) return { error: badf };
     assert(!path.startsWith('/') && path.length > 0, 'host requires a relative path');
-    if (fd === 4) assert(mode === 'legacy' || path === 'marker', 'abs path used low fd');
-    if (mode === 'legacy') assert.notEqual(fd, root);
+    if (fd === 4) assert(legacy || path === 'marker', 'abs path used low fd');
+    if (legacy) assert.notEqual(fd, root);
     if (mode === 'error') assert.fail('root probe error reached a host path operation');
     if (path.length > 255) return { error: nameTooLong };
     if (path === 'io-error') return { error: io };
@@ -115,7 +116,7 @@ instance = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(modul
         process_has_root: () => mode === 'error' ? -io : Number(tagged),
         process_has_cwd: () => Number(pinned),
         process_getcwd(out, capacity) {
-            assert(pinned);
+            if (!tagged || !pinned) return -badf;
             if (current === 'lost') return -noent;
             const path = Buffer.from("/" + current + "\0");
             if (path.length > capacity) return -range;
