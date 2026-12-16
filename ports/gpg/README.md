@@ -29,6 +29,14 @@ Use an isolated keyring and loopback pinentry. No GUI pinentry, dirmngr, keyserv
 
 Run `bash ports/gpg/test.sh "$HOME/Documents/bin/gpg"` from a writable directory with Bash, OpenSSL and Perl available. The test uses disposable keyrings and exercises key generation, transfer, signing, tamper detection, encryption, decryption and passphrase handling. Remove the commands with `pkg remove gpg` and `pkg remove gpg-agent`. Keyrings are outside the packages.
 
+For a key-free check on the macOS WasmKitCommand test host, run the focused test with the headless Runner that maps its working directory to the guest root.
+
+```sh
+bash ports/gpg/test-homedir.sh /absolute/path/to/Runner /absolute/path/to/gpg.wasm
+```
+
+The client must warn for mode `0755` on `/unsafe`, `/./unsafe` and `/rings/bad`. It must be quiet about permissions on `/unsafe` at mode `0700`. The port patch makes the homedir check inspect `/` as the parent of a single-component absolute path.
+
 ## Redistribution
 
 The GnuPG 2.5.24 headers in `g10/gpg.c` and `agent/gpg-agent.c` specify GPL-3.0-or-later. Follow the [maintainer's distribution guidance](https://github.com/holzschu/a-Shell-commands/pull/106#issuecomment-7692524970). Keep the commands in the optional catalog.

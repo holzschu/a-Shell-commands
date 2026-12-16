@@ -10,11 +10,12 @@ const root = 2147483646;
 const cwd = 2147483647;
 const badf = 8, io = 29, nameTooLong = 37, noent = 44, noexec = 45, notdir = 54, range = 68, notcapable = 76;
 const directory = 3, regular = 4;
+const legacy = mode === 'legacy' || mode === 'legacy-cwd';
 const tagged = mode === 'tagged' || mode === 'root-only';
 const replaced = new Set();
 let marker;
 let current = '';
-let pinned = false;
+let pinned = mode === 'error';
 let execs = 0;
 let instance;
 const bytes = () => new Uint8Array(instance.exports.memory.buffer);
@@ -26,13 +27,17 @@ function lookup(fd, path) {
     if (replaced.has(fd)) return { error: notdir };
     if (fd !== root && fd !== cwd && fd !== 4) return { error: badf };
     assert(!path.startsWith('/') && path.length > 0, 'host requires a relative path');
-    if (fd === 4) assert(mode === 'legacy' || path === 'marker', 'abs path used low fd');
-    if (mode === 'legacy') assert.notEqual(fd, root);
+    if (fd === 4) assert(legacy || path === 'marker', 'abs path used low fd');
+    if (legacy) assert.notEqual(fd, root);
     if (mode === 'error') assert.fail('root probe error reached a host path operation');
     if (path.length > 255) return { error: nameTooLong };
     if (path === 'io-error') return { error: io };
+    // Between chdir and the first subsequent lookup, rename the ancestor and
+    // put a different tree at its old name. The cwd handle follows the move.
+    if (current === 'before/sub') current = 'after/sub';
+    if (fd === cwd && current === 'lost') return { error: noent };
     const components = fd === cwd && current ? current.split("/") : [];
-    const floor = components.length;
+    const floor = tagged ? 0 : components.length;
     for (const component of path.split("/")) {
         if (!component || component === ".") continue;
         if (component === "..") {
@@ -45,8 +50,8 @@ function lookup(fd, path) {
         }
     }
     const name = components.join("/");
-    if (['', 'sub', 'lost', 'd'.repeat(160)].includes(name)) return { name, type: directory };
-    if (['marker', 'sub/marker', 'sub/nested/marker', 'image', 'bad-image'].includes(name)) return { name, type: regular };
+    if (['', 'sub', 'before/sub', 'lost', 'd'.repeat(160)].includes(name)) return { name, type: directory };
+    if (['marker', 'before/marker', 'after/marker', 'sub/marker', 'sub/nested/marker', 'image', 'bad-image'].includes(name)) return { name, type: regular };
     return { error: noent };
 }
 
@@ -84,7 +89,7 @@ instance = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(modul
             if (entry.error) return entry.error;
             assert.equal(entry.type, regular);
             assert.equal(rights, 2n, "open honors inheriting rights");
-            marker = { 'sub/marker': 's', 'sub/nested/marker': 'n' }[entry.name] || 'm';
+            marker = { 'before/marker': 'x', 'after/marker': 'y', 'sub/marker': 's', 'sub/nested/marker': 'n' }[entry.name] || 'm';
             put(out, 10);
             return 0;
         },
@@ -111,7 +116,7 @@ instance = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(modul
         process_has_root: () => mode === 'error' ? -io : Number(tagged),
         process_has_cwd: () => Number(pinned),
         process_getcwd(out, capacity) {
-            assert(pinned);
+            if (!tagged || !pinned) return -badf;
             if (current === 'lost') return -noent;
             const path = Buffer.from("/" + current + "\0");
             if (path.length > capacity) return -range;
@@ -130,6 +135,23 @@ instance = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(modul
             if (entry.type !== directory) return -notdir;
             current = entry.name;
             pinned = true;
+            return 0;
+        },
+        process_stat_at(fd, ptr, len, follow, out) {
+            const path = decode(ptr, len);
+            const entry = lookup(fd, path);
+            if (entry.error) return -entry.error;
+            assert.equal(fd, tagged ? root : 4, 'absolute stat selector');
+            assert.equal(follow, 1);
+            const isDirectory = entry.type === directory;
+            const data = view();
+            bytes().fill(0, out, out + 104);
+            // ashell_v1 stat snapshot: inode, size, mode, owner and group.
+            data.setBigUint64(out + 8, isDirectory ? 2n : 42n, true);
+            data.setBigInt64(out + 32, isDirectory ? 0n : 1n, true);
+            put(out + 80, isDirectory ? 0o40750 : 0o100640);
+            put(out + 84, 1234);
+            put(out + 88, 2345);
             return 0;
         },
         process_chmod_at(fd, ptr, len, permissions) {

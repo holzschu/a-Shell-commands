@@ -17,7 +17,11 @@ extern char **environ;
 
 static void read_byte(int fd, char expected) {
     char byte;
-    CHECK(read(fd, &byte, 1) == 1 && byte == expected, "read marker");
+    CHECK(read(fd, &byte, 1) == 1, "read marker");
+    if (byte != expected) {
+        fprintf(stderr, "expected marker %c, read %c\n", expected, byte);
+        exit(1);
+    }
 }
 
 static void open_marker(const char *path, char marker, const char *label) {
@@ -27,24 +31,47 @@ static void open_marker(const char *path, char marker, const char *label) {
     CHECK(close(fd) == 0, "close marker");
 }
 
+static void check_marker_metadata(void) {
+    struct stat info;
+    CHECK(stat("/marker", &info) == 0, "stat absolute marker");
+    CHECK(info.st_mode == (S_IFREG | 0640) && info.st_uid == 1234 &&
+          info.st_gid == 2345 && info.st_ino == 42 && info.st_size == 1,
+          "stat absolute marker metadata");
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 2, "test mode");
     char *args[] = {"/image", NULL};
     struct stat status;
     pid_t child;
-    if (strcmp(argv[1], "legacy") == 0) {
+    int check_legacy_cwd = strcmp(argv[1], "legacy-cwd") == 0;
+    if (check_legacy_cwd || strcmp(argv[1], "legacy") == 0) {
+        char cwd[5];
+        if (check_legacy_cwd) {
+            CHECK(getcwd(cwd, sizeof(cwd)) == cwd && strcmp(cwd, "/") == 0,
+                  "legacy getcwd before chdir");
+        }
         open_marker("/marker", 'm', "legacy open");
+        check_marker_metadata();
         CHECK(chdir("/sub") == 0, "legacy chdir");
         open_marker("marker", 's', "legacy relative open");
+        if (check_legacy_cwd) {
+            CHECK(getcwd(cwd, sizeof(cwd)) == NULL && errno == ENOTSUP,
+                  "legacy getcwd after chdir");
+            CHECK(getcwd(NULL, 0) == NULL && errno == ENOTSUP,
+                  "legacy allocated getcwd after chdir");
+        }
         CHECK(chdir("..") == -1 && errno == ENOTCAPABLE, "legacy parent walk stays confined");
         CHECK(posix_spawn(&child, args[0], NULL, NULL, args, environ) == 0, "legacy spawn");
         execve(args[0], args, environ);
         CHECK(0, "legacy exec");
     }
     if (strcmp(argv[1], "error") == 0) {
+        CHECK(getcwd(NULL, 0) == NULL && errno == EIO, "root probe getcwd error");
         // SDK 34 maps lookup failures from its open resolver to ENOENT.
         CHECK(open("/marker", O_RDONLY) == -1 && errno == ENOENT, "root probe open error");
         CHECK(chmod("/marker", 0600) == -1 && errno == EIO, "root probe chmod error");
+        CHECK(stat("/marker", &status) == -1 && errno == EIO, "root probe stat error");
         CHECK(chdir("/sub") == -1 && errno == EIO, "root probe chdir error");
         CHECK(posix_spawn(&child, args[0], NULL, NULL, args, environ) == EIO, "root probe spawn error");
         CHECK(execve(args[0], args, environ) == -1 && errno == EIO, "root probe exec error");
@@ -59,7 +86,12 @@ int main(int argc, char **argv) {
         read_byte(fd, 'u');
     }
     open_marker("///marker", 'm', "absolute open after dup2");
-    CHECK(fstatat(4, "///", &status, 0) == 0 && S_ISDIR(status.st_mode), "stat root via fd 4");
+    check_marker_metadata();
+    CHECK(fstatat(4, "///", &status, 0) == 0, "fstatat absolute root after dup2");
+    CHECK(status.st_mode == (S_IFDIR | 0750) && status.st_uid == 1234 &&
+          status.st_gid == 2345 && status.st_ino == 2, "fstatat retained root metadata");
+    CHECK(fstatat(4, "marker", &status, 0) == -1 && errno == ENOTDIR,
+          "fstatat relative path still uses fd 4");
     CHECK(chdir("/") == 0, "absolute chdir");
     CHECK(chdir("sub") == 0, "relative chdir into sub");
     open_marker("marker", 's', "relative open after chdir");
@@ -82,6 +114,8 @@ int main(int argc, char **argv) {
     CHECK(chdir("../..") == -1 && errno == ENOTCAPABLE, "blocked parent escape");
     CHECK(posix_spawn(&child, "../image", NULL, NULL, args, environ) == 0 && child == 23, "spawn via parent");
     CHECK(execve("../bad-image", args, environ) == -1 && errno == ENOEXEC, "exec via parent");
+    CHECK(chdir("/before/sub") == 0, "enter directory before ancestor rename");
+    open_marker("../marker", 'y', "parent after ancestor rename");
     char deep[162];
     memset(deep, 'd', sizeof(deep) - 1);
     deep[0] = '/';
@@ -104,6 +138,7 @@ int main(int argc, char **argv) {
     long_path[sizeof(long_path) - 1] = 0;
     CHECK(chmod(long_path, 0600) == -1 && errno == ENAMETOOLONG, "chmod long path");
     CHECK(stat(long_path, &status) == -1 && errno == ENAMETOOLONG, "stat long path");
+    CHECK(access(long_path, F_OK) == -1 && errno == ENAMETOOLONG, "access long path");
     CHECK(stat("/missing", &status) == -1 && errno == ENOENT, "missing absolute path");
     CHECK(stat("/io-error", &status) == -1 && errno == EIO, "host path I/O error");
     CHECK(stat("/../outside", &status) == -1 && errno == ENOTCAPABLE, "rejected traversal");

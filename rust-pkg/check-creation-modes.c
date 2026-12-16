@@ -53,6 +53,12 @@ int main(void) {
 #ifndef ASHELL_CREATION_PREVIEW1
     check_mode("private", 0700);
     check_mode("private/regular", 0600);
+    int sync_fd = open("private/sync", O_WRONLY | O_CREAT | O_SYNC, 0600);
+    CHECK(sync_fd >= 0);
+    int flags = fcntl(sync_fd, F_GETFL);
+    CHECK(flags >= 0 && (flags & O_SYNC) == O_SYNC);
+    close_created(sync_fd);
+    check_mode("private/sync", 0600);
     check_mode("private/read-only", 0400);
     check_mode("private/secret", 0200);
     check_mode("private/no-access", 0000);

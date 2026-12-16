@@ -7,24 +7,29 @@ if [[ $# != 2 || ( $2 != baseline && $2 != candidate ) ]]; then
   exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
-sdk=${WASI_SDK_PATH:?set WASI_SDK_PATH to WASI SDK 34}
-app=${ASHELL_SOURCE:-"$here/../process-overlay"}
-grep -Fxq '34.0' "$sdk/VERSION"
 mkdir "$1"
 work=$(cd "$1" && pwd)
-git -C "$app" archive "$(<"$here/process-overlay-version")" wasm-process | tar -xf - -C "$work"
-overlay=$work/wasm-process
-resolver=$overlay/cwd.c
-wraps=(--wrap=__wasilibc_find_relpath --wrap=__wasilibc_find_relpath_alloc --wrap=chdir)
-if [[ $2 == candidate ]]; then
-  resolver=$here/root.c
-  wraps+=(--wrap=__wasilibc_find_abspath --wrap=getcwd
-    --wrap=ashell_process_spawn_at --wrap=ashell_process_exec_at)
+if [[ $2 == baseline ]]; then
+  sdk=${WASI_SDK_PATH:?set WASI_SDK_PATH to WASI SDK 34}
+  app=${ASHELL_SOURCE:-"$here/../process-overlay"}
+  grep -Fxq '34.0' "$sdk/VERSION"
+  git -C "$app" archive "$(<"$here/process-overlay-version")" wasm-process | tar -xf - -C "$work"
+  overlay=$work/wasm-process
+  "$sdk/bin/clang" -O2 -Wall -Wextra -Werror -I"$overlay/include" -D_DEFAULT_SOURCE \
+    -D_WASI_EMULATED_SIGNAL -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN \
+    "$here/root-test.c" "$overlay"/{process,cwd}.c "$here/permissions.c" \
+    -Wl,--wrap=chdir,--wrap=__wasilibc_find_relpath,--wrap=__wasilibc_find_relpath_alloc \
+    -Wl,--wrap=chmod,--wrap=stat -o "$work/root-test.wasm"
+else
+  # Use the same overlay, permission shims and wrapping flags as build-fork.sh.
+  # shellcheck source=./wasi-env.sh
+  source "$here/wasi-env.sh" "$work" || exit
+  "$CC" -O2 -Wall -Wextra -Werror "${ashell_wasi_cppflags[@]}" \
+    -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN \
+    "$here/root-test.c" "${ashell_wasi_process_sources[@]}" "${ashell_wasi_fork_sources[@]}" \
+    "${ashell_wasi_process_ldflags[@]}" "${ashell_wasi_fork_ldflags[@]}" \
+    "${ashell_wasi_libs[@]}" -lsetjmp -o "$work/root-test.wasm"
 fi
-"$sdk/bin/clang" -O2 -Wall -Wextra -Werror -I"$overlay/include" -D_DEFAULT_SOURCE \
-  -D_WASI_EMULATED_SIGNAL -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN \
-  "$here/root-test.c" "$overlay/process.c" "$here/permissions.c" "$resolver" \
-  "${wraps[@]/#/-Wl,}" -Wl,--wrap=chmod -o "$work/root-test.wasm"
 run() { node --no-warnings "$here/root-test.cjs" "$work/root-test.wasm" "$1"; }
 run legacy
 if [[ $2 == baseline ]]; then
@@ -33,6 +38,7 @@ if [[ $2 == baseline ]]; then
   grep -Fx 'absolute open after dup2: Not a directory' "$work/tagged.log"
   test "$status" -eq 1
 else
+  run legacy-cwd
   run tagged
   run root-only
   run error

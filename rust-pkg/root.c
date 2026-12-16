@@ -64,10 +64,6 @@ static int read_cwd(char *buffer, size_t capacity) {
 
 static char *retained_getcwd(char *buffer, size_t capacity) {
     if (buffer) {
-        if (!capacity) {
-            errno = EINVAL;
-            return NULL;
-        }
         int result = read_cwd(buffer, capacity);
         if (result == 0) return buffer;
         errno = -result;
@@ -96,49 +92,18 @@ char *__wrap_getcwd(char *buffer, size_t capacity) {
         return NULL;
     }
     if (!pinned) return __real_getcwd(buffer, capacity);
-    return retained_getcwd(buffer, capacity);
-}
-
-static int has_parent_component(const char *path, size_t length) {
-    for (size_t i = 0; i + 1 < length; i++) {
-        if (path[i] == '.' && path[i + 1] == '.' &&
-            (i == 0 || path[i - 1] == '/') &&
-            (i + 2 == length || path[i + 2] == '/')) return 1;
+    if (buffer && !capacity) {
+        errno = EINVAL;
+        return NULL;
     }
-    return 0;
-}
-
-/* The callers already have a retained cwd. Anchor a parent walk at the
- * retained root so that the host can resolve .. and symlinks together. */
-static int parent_path(const char *path, size_t length, char **rooted) {
+    // A legacy preopen permits chdir, but the retained handle has no
+    // guest-absolute name without a retained root. Libc's cwd is stale.
     int root = ashell_process_has_root();
-    if (root < 0) {
-        errno = -root;
-        return -1;
+    if (root <= 0) {
+        errno = root < 0 ? -root : ENOTSUP;
+        return NULL;
     }
-    if (!root) return ASHELL_PROCESS_CWD;
-
-    char *cwd = retained_getcwd(NULL, 0);
-    if (!cwd) return -1;
-    size_t cwd_length = strlen(cwd);
-    if (length > SIZE_MAX - cwd_length - 1) {
-        free(cwd);
-        errno = ENAMETOOLONG;
-        return -1;
-    }
-    // Drop the initial slash. The only trailing slash can be the root itself.
-    char *joined = realloc(cwd, cwd_length + length + 1);
-    if (!joined) {
-        free(cwd);
-        return -1;
-    }
-    memmove(joined, joined + 1, cwd_length - 1);
-    size_t prefix = cwd_length - 1;
-    if (prefix) joined[prefix++] = '/';
-    memcpy(joined + prefix, path, length);
-    joined[prefix + length] = '\0';
-    *rooted = joined;
-    return ASHELL_PROCESS_ROOT;
+    return retained_getcwd(buffer, capacity);
 }
 
 /* A zero result leaves resolution to wasi-libc's preopen table. */
@@ -169,7 +134,6 @@ static int pinned_path(const char *path, const char **prefix, char **relative,
                        size_t *capacity, int can_realloc) {
     if (!*path) return 0;
     const char *resolved = path;
-    char *rooted = NULL;
     int directory;
     if (*path == '/') {
         directory = root_path(path, &resolved);
@@ -181,32 +145,25 @@ static int pinned_path(const char *path, const char **prefix, char **relative,
             return -1;
         }
         if (!pinned) return 0;
+        // Keep parent walks relative to the live handle. Reconstructing the
+        // path from getcwd can switch to a replacement directory after rename.
         directory = ASHELL_PROCESS_CWD;
-        size_t length = strlen(path);
-        if (has_parent_component(path, length)) {
-            directory = parent_path(path, length, &rooted);
-            if (directory < 0) return -1;
-            if (rooted) resolved = rooted;
-        }
     }
 
     size_t length = strlen(resolved) + 1;
     if (length > *capacity) {
         if (!can_realloc) {
-            free(rooted);
             errno = ERANGE;
             return -1;
         }
         char *next = realloc(*relative, length);
         if (!next) {
-            free(rooted);
             return -1;
         }
         *relative = next;
         *capacity = length;
     }
     memmove(*relative, resolved, length);
-    free(rooted);
     if (prefix) *prefix = "";
     return directory;
 }
@@ -222,58 +179,6 @@ int __wrap___wasilibc_find_relpath_alloc(const char *path, const char **prefix,
     int result = pinned_path(path, prefix, relative, capacity, can_realloc);
     return result ? result : __real___wasilibc_find_relpath_alloc(path, prefix, relative, capacity, can_realloc);
 }
-
-#if defined(ASHELL_WASI_IMAGE_EXEC) || defined(ASHELL_WASI_IMAGE_SPAWN)
-static int32_t route_image_path(uint32_t *directory, const char **path, uint32_t *length,
-                                char **rooted) {
-    if (*directory != ASHELL_PROCESS_CWD || !has_parent_component(*path, *length)) return 0;
-    int pinned = ashell_process_has_cwd();
-    if (pinned <= 0) return pinned;
-    int result = parent_path(*path, *length, rooted);
-    if (result < 0) return -errno;
-    if (*rooted) {
-        *directory = result;
-        *path = *rooted;
-        *length = strlen(*rooted);
-    }
-    return 0;
-}
-#endif
-
-#ifdef ASHELL_WASI_IMAGE_EXEC
-int32_t __real_ashell_process_exec_at(uint32_t directory, const char *path, uint32_t length,
-    const ashell_process_slice *argv, uint32_t argc,
-    const ashell_process_slice *env, uint32_t envc);
-
-int32_t __wrap_ashell_process_exec_at(uint32_t directory, const char *path, uint32_t length,
-    const ashell_process_slice *argv, uint32_t argc,
-    const ashell_process_slice *env, uint32_t envc) {
-    char *rooted = NULL;
-    int32_t result = route_image_path(&directory, &path, &length, &rooted);
-    if (!result) result = __real_ashell_process_exec_at(directory, path, length, argv, argc, env, envc);
-    free(rooted);
-    return result;
-}
-#endif
-
-#ifdef ASHELL_WASI_IMAGE_SPAWN
-int32_t __real_ashell_process_spawn_at(uint32_t directory, const char *path, uint32_t length,
-    const ashell_process_slice *argv, uint32_t argc, const ashell_process_slice *env, uint32_t envc,
-    const ashell_process_action *actions, uint32_t action_count, int32_t *child);
-
-int32_t __wrap_ashell_process_spawn_at(uint32_t directory, const char *path, uint32_t length,
-    const ashell_process_slice *argv, uint32_t argc, const ashell_process_slice *env, uint32_t envc,
-    const ashell_process_action *actions, uint32_t action_count, int32_t *child) {
-    char *rooted = NULL;
-    int32_t result = route_image_path(&directory, &path, &length, &rooted);
-    if (!result) {
-        result = __real_ashell_process_spawn_at(directory, path, length, argv, argc, env, envc,
-                                               actions, action_count, child);
-    }
-    free(rooted);
-    return result;
-}
-#endif
 
 int __wrap_chdir(const char *path) {
     if (!*path) {

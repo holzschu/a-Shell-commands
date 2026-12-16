@@ -60,7 +60,18 @@
 +}
 --- a/g10/gpg.c
 +++ b/g10/gpg.c
-@@ -5696,6 +5696,8 @@
+@@ -1685,6 +1685,8 @@ check_permissions (const char *path, int item)
+   dir=make_dirname(tmppath);
+-
+-  if (gnupg_stat (dir,&dirbuf) || !S_ISDIR (dirbuf.st_mode))
++
++  /* A single-component absolute path has the root as its parent.  */
++  if (gnupg_stat (!*dir && *tmppath == '/' ? "/" : dir, &dirbuf)
++      || !S_ISDIR (dirbuf.st_mode))
+     {
+       /* Weird error */
+       xfree(dir);
+@@ -5696,6 +5698,8 @@
  void
  g10_exit( int rc )
  {
