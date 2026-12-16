@@ -129,7 +129,7 @@ The table counts tracked upstream patch files and their added/deleted lines on t
 
 | Port | Local PR head used as baseline | Patch files and lines before | Patch files and lines after | Build foundation |
 | --- | --- | --- | --- | --- |
-| Bash #100 | `4d164c6` | 0 (+0/−0) | 1 (+58/−0) | Shared packer and fork indexer; release build uses an envp shim, signal safepoints and standard EH. |
+| Bash #100 | `4d164c6` | 0 (+0/−0) | 1 (+101/−10) | Shared packer and fork indexer; release build uses an envp shim, signal safepoints and standard EH. |
 | Zsh #101 | `ea454af` (build at `53e1b7c`) | 0 (+0/−0) | 0 (+0/−0) | Shared packer and fork indexer; release build adds function-pointer cast emulation for ZLE and uses numeric EH. |
 | GnuPG #106 | `94a8b0a` | 2 (+47/−93) | 2 (+49/−97) | The shared SDK links both commands. The patches select the Assuan pipe agent and restrict the private key directory to its owner. |
 | Lynx #107 | `7498df5` | 2 (+25/−1) | 2 (+25/−1) | Already calls the shared indexed linker; patches route HTTPS through an indexed curl child and restrict unsupported commands. |

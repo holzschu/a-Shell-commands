@@ -57,20 +57,40 @@
  
 --- a/execute_cmd.c
 +++ b/execute_cmd.c
-@@ -5902,6 +5902,25 @@
+@@ -5902,6 +5902,45 @@
  
        if (command == 0)
  	{
 +	  if (stdpath == 0 && (command = ashell_bundled_command (pathname)))
 +	    {
 +	      int exec_error;
++	      char **env;
++	      char level[sizeof ("SHLVL=999")];
 +
 +	      maybe_make_export_env ();
 +	      put_command_name_into_env (command);
++	      env = export_env;
++	      if (nofork && pipe_in == NO_PIPE && pipe_out == NO_PIPE && (subshell_environment & SUBSHELL_PIPE) == 0)
++	        {
++	          size_t count, i;
++
++	          /* Adjust only the exec environment. A missing command still runs the
++	             handler with the original SHLVL, including unset or nonnumeric values. */
++	          count = strvec_len (export_env);
++	          env = strvec_create (count + 2);
++	          memcpy (env, export_env, (count + 1) * sizeof (char *));
++	          for (i = 0; i < count && strncmp (env[i], "SHLVL=", 6) != 0; i++)
++	            ;
++	          snprintf (level, sizeof (level), "SHLVL=%d", adjusted_shell_level (-1, 0));
++	          env[i] = level;
++	          env[count + 1] = (char *)NULL;
++	        }
 +	      args = strvec_from_word_list (words, 0, 0, (int *)NULL);
 +	      /* The host verifies the exact signed placeholder and its registration. */
-+	      execve (command, args, export_env);
++	      execve (command, args, env);
 +	      exec_error = errno;
++	      if (env != export_env)
++	        free (env);
 +	      if (exec_error != ENOENT)
 +	        {
 +	          errno = exec_error;
@@ -83,3 +103,64 @@
  	  hookf = find_function (NOTFOUND_HOOK);
  	  if (hookf == 0)
  	    {
+--- a/variables.c
++++ b/variables.c
+@@ -845,26 +845,38 @@
+   return (name);
+ }
+ 
+-void
+-adjust_shell_level (int change)
++int
++adjusted_shell_level (int change, int warn)
+ {
+-  char new_level[5], *old_SHLVL;
++  char *old_SHLVL;
++  int level;
+   intmax_t old_level;
+-  SHELL_VAR *temp_var;
+ 
+   old_SHLVL = get_string_value ("SHLVL");
+   if (old_SHLVL == 0 || *old_SHLVL == '\0' || valid_number (old_SHLVL, &old_level) == 0)
+     old_level = 0;
+ 
+-  shell_level = old_level + change;
+-  if (shell_level < 0)
+-    shell_level = 0;
+-  else if (shell_level >= 1000)
++  level = old_level + change;
++  if (level < 0)
++    level = 0;
++  else if (level >= 1000)
+     {
+-      internal_warning (_("shell level (%d) too high, resetting to 1"), shell_level);
+-      shell_level = 1;
++      if (warn)
++        internal_warning (_("shell level (%d) too high, resetting to 1"), level);
++      level = 1;
+     }
+ 
++  return level;
++}
++
++void
++adjust_shell_level (int change)
++{
++  char new_level[5];
++  intmax_t old_level;
++  SHELL_VAR *temp_var;
++
++  shell_level = adjusted_shell_level (change, 1);
+   /* We don't need the full generality of itos here. */
+   if (shell_level < 10)
+     {
+--- a/variables.h
++++ b/variables.h
+@@ -379,6 +379,7 @@
+ extern void push_source (ARRAY *, char *);
+ #endif
+ 
++extern int adjusted_shell_level (int, int);
+ extern void adjust_shell_level (int);
+ extern void non_unsettable (char *);
+ extern void dispose_variable (SHELL_VAR *);

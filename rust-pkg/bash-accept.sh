@@ -26,6 +26,9 @@ parent:one'
   check terminate 82 'trap:TERM'
   check exec 0 'exec:ok'
   check registered 0 'registered:ok'
+  check registered_shlvl 0 '6'
+  check missing_shlvl 37 'hook:000'
+  check missing_high_shlvl 37 'hook:1001'
   test -f upstream.status && grep -Fxq 0 upstream.status && test -f upstream.stderr &&
     test ! -s upstream.stderr && cmp posixpat.right upstream.stdout || failed=1
   exit "$failed"
@@ -49,7 +52,32 @@ run substitution "$@" -c 'v=$(printf one); printf "substitution:%s\n" "$v"'
 run pipeline "$@" -c 'set -o pipefail; printf "one\n" | { IFS= read -r v && printf "%s:two\n" "$v"; } | { IFS= read -r v && printf "%s:three\n" "$v"; }'
 run background "$@" -c '(exit 37) & p=$!; [[ $p =~ ^[1-9][0-9]*$ && $p != $$ ]] || exit 1; wait "$p"; printf "background:%s\n" "$?"'
 run exec "$@" -c 'exec "$1" -c "echo exec:ok"; printf "exec returned\n"; exit 1' _ "$exec_image"
-run registered "$@" -c 'mkdir registered-command.dir && [[ -d registered-command.dir ]] && printf "registered:ok\n"'
+run registered "$@" -c '
+  [[ -n ${APPDIR-} ]] || exit 98
+  PATH=$APPDIR/bin
+  mkdir() { return 99; }
+  if type -P mkdir; then exit 96; fi
+  command mkdir registered-command.dir && [[ -d registered-command.dir ]] && printf "registered:ok\n"
+'
+# Keep the external command last so Bash can replace the shell without a fork.
+run registered_shlvl "$@" -c '
+  [[ -n ${APPDIR-} ]] || exit 98
+  PATH=$APPDIR/bin; SHLVL=7
+  if type -P printenv; then exit 96; fi
+  command printenv SHLVL
+'
+run missing_shlvl "$@" -c '
+  [[ -n ${APPDIR-} ]] || exit 98
+  PATH=$APPDIR/bin; SHLVL=000
+  command_not_found_handle() { printf "hook:%s\n" "$SHLVL"; return 37; }
+  command ashell_missing_shlvl_probe
+'
+run missing_high_shlvl "$@" -c '
+  [[ -n ${APPDIR-} ]] || exit 98
+  PATH=$APPDIR/bin; SHLVL=1001
+  command_not_found_handle() { printf "hook:%s\n" "$SHLVL"; return 37; }
+  command ashell_missing_shlvl_probe
+'
 run upstream "$@" posixpat.tests
 # The fork-only compound command installs its trap before publishing readiness.
 # Do not exec a new shell with the asynchronous command's ignored SIGINT.
