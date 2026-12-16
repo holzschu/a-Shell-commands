@@ -20,7 +20,10 @@ tar -xf "$archive"
 
 # shellcheck source=../../rust-pkg/wasi-env.sh
 source "$here/../../rust-pkg/wasi-env.sh" "$out" || exit
-make -C xxHash-0.8.4 CC="$CC" AR="$AR" CPPFLAGS="$CPPFLAGS" LDLIBS="$LIBS" EXT=.wasm xxhsum
+# The upstream target passes these inputs only to its final link.
+make -C xxHash-0.8.4 CC="$CC" AR="$AR" CPPFLAGS="$CPPFLAGS" \
+    LDFLAGS="${ashell_wasi_process_ldflags[*]}" \
+    LDLIBS="${ashell_wasi_process_sources[*]} $LIBS" EXT=.wasm xxhsum
 cp xxHash-0.8.4/xxhsum.wasm .
 wasm-tools validate xxhsum.wasm
 shasum -a 256 xxhsum.wasm | tee SHA256SUMS

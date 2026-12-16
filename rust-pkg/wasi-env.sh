@@ -31,13 +31,12 @@ ashell_wasi_env() {
     -lwasi-emulated-process-clocks)
   ashell_wasi_process_sources=("$ASHELL_WASI_OVERLAY"/{process,signals,fd-flags,resources,identity}.c "$here/root.c" "$here/permissions.c")
   ashell_wasi_process_ldflags=("-Wl,--wrap=fcntl,--wrap=chdir,--wrap=getcwd,--wrap=chmod,--wrap=fchmod"
-    "-Wl,--wrap=ashell_process_spawn_at"
     "-Wl,--wrap=stat,--wrap=lstat,--wrap=fstat,--wrap=fstatat"
     "-Wl,--wrap=open,--wrap=openat,--wrap=creat,--wrap=mkdir,--wrap=mkdirat"
     "-Wl,--wrap=__wasilibc_find_abspath,--wrap=__wasilibc_find_relpath"
     "-Wl,--wrap=__wasilibc_find_relpath_alloc,--undefined=__wasilibc_find_relpath_alloc")
   ashell_wasi_fork_sources=("$ASHELL_WASI_OVERLAY"/{fork,accounts}.c)
-  ashell_wasi_fork_ldflags=("-Wl,--export=__stack_pointer,--wrap=ashell_process_exec_at")
+  ashell_wasi_fork_ldflags=("-Wl,--export=__stack_pointer")
   export CPPFLAGS="${ashell_wasi_cppflags[*]}" LIBS="${ashell_wasi_libs[*]}"
 }
 
