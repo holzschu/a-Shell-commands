@@ -46,6 +46,7 @@ check procsubst 0 'value' 'read -r v < <(print -r -- value); print -r -- "$v"' "
 check background 0 'wait:19' '(exit 19) & p=$!; [[ $p == <1-> ]] || exit 1; wait "$p"; s=$?; print -r -- "wait:$s"' "$@" || failed=1
 check trap 0 'handled
 resumed' 'trap '\''print -r -- handled'\'' USR1; kill -USR1 $$; print -r -- resumed' "$@" || failed=1
-check exec 23 'replaced' 'exec sh -c '\''printf "replaced\n"; exit 23'\''; print -r -- unreachable' "$@" || failed=1
+# The a-Shell sh command dispatches native commands. Dash supplies shell builtins.
+check exec 23 'replaced' 'exec dash -c '\''printf "replaced\n"; exit 23'\''; print -r -- unreachable' "$@" || failed=1
 printf '%s\n' "$failed" > result
 exit "$failed"
