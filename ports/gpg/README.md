@@ -25,7 +25,7 @@ gpg --version
 
 The shared installer verifies each image by digest and installs it under `$HOME/Documents/bin` with the WasmKit suffix `.wasm3`. The client starts the installed helper with `--server` through fork and exec. It exchanges Assuan messages over pipes and closes the session on exit. The helper is single-threaded. It does not listen on a socket. The client never searches the current directory or PATH for the agent. A caller can still specify a path with `--agent-program`.
 
-Use an isolated keyring and loopback pinentry. No GUI pinentry, dirmngr, keyserver, smartcard, daemon or compressed packet support is included. This is a test port. WASI cannot guarantee locked memory or enforce all Unix permission changes. Keep real keys out of test runs.
+Use an isolated keyring and loopback pinentry. No GUI pinentry, dirmngr, keyserver, smartcard, daemon or compressed packet support is included. The agent uses `ashell_v1.process_chmod_at` to restrict its private key directory. This needs a host with confined permission changes and iOS 26 or newer. The test starts with mode `0755` and checks for `0700` from outside the guest. The current build cannot lock key material in memory. Keep real keys out of test runs.
 
 Run `bash ports/gpg/test.sh "$HOME/Documents/bin/gpg"` from a writable directory with Bash, OpenSSL and Perl available. The test uses disposable keyrings and exercises key generation, transfer, signing, tamper detection, encryption, decryption and passphrase handling. Remove the commands with `pkg remove gpg` and `pkg remove gpg-agent`. Keyrings are outside the packages.
 

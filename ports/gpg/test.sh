@@ -28,7 +28,11 @@ if run_gpg alice --no-autostart --quick-gen-key alice@example.invalid ed25519 si
     exit 1
 fi
 grep -i 'no agent running' offline
+# Start with excessive permissions so a stubbed chmod cannot pass.
+mkdir alice/private-keys-v1.d
+chmod 0755 alice/private-keys-v1.d
 run_gpg alice --quick-gen-key alice@example.invalid ed25519 sign 1d
+test "$(perl -e 'printf "%o", (stat $ARGV[0])[2] & 0777' alice/private-keys-v1.d)" = 700
 run_gpg bob --quick-gen-key bob@example.invalid ed25519 cert 1d
 alice=$(fingerprint alice alice@example.invalid)
 bob=$(fingerprint bob bob@example.invalid)

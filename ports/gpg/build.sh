@@ -103,7 +103,7 @@ done < "$here/checksums"
 cp "$here"/{README.md,build.sh,checksums,gnupg.patch,libassuan.patch,objects.mk,shim.c,test.sh} "$sources/ports/gpg/"
 cp "$here/include/__struct_sockaddr_un.h" "$sources/ports/gpg/include/"
 cp "$here/include/sys/socket.h" "$sources/ports/gpg/include/sys/"
-cp "$pkg"/{README.md,build.py,build-fork.sh,process-overlay-version,rust-toolchain-version} "$sources/rust-pkg/"
+cp "$pkg"/{README.md,build.py,build-fork.sh,permissions.c,process-overlay-version,rust-toolchain-version} "$sources/rust-pkg/"
 cp "$pkg/fork-profile"/{Cargo.toml,Cargo.lock} "$sources/rust-pkg/fork-profile/"
 cp "$pkg/fork-profile/src/main.rs" "$sources/rust-pkg/fork-profile/src/"
 pin=$(<"$pkg/process-overlay-version")
