@@ -121,7 +121,11 @@ When ordinary Bash execution finds no command and the active PATH includes the e
 
 From the corresponding source archive, stage the untouched `tests/posixpat.tests` and `tests/posixpat.right` in a fresh receipts directory for each engine. Run `dash bash-accept.sh wasm PATH_TO_INSTALLED_BASH` and `dash bash-accept.sh wasmkit PATH_TO_INSTALLED_BASH` with an external watchdog. Compare the package payload SHA-256 with the receipt before the matrix. Copy each engine's receipts to the host and run `sh bash-accept.sh --check` from that directory to assert exact stdout, stderr and statuses. A native Bash run checks the oracles only; it does not qualify an interpreter or worker.
 
-`build.py pack-wasm MODULE --name NAME --source CATALOG --provenance PINS.json` takes a prebuilt core module and appends it to the same catalog. It computes SHA-256 and size itself. The provenance object records build inputs, not evidence of runtime behavior.
+`build.py pack-wasm MODULE --name NAME --source CATALOG --provenance PINS.json` takes a prebuilt core module and appends it to the same catalog. It computes SHA-256 and size itself. Optional `--data-tree DIRECTORY` adds a separately hashed archive installed under `~/Documents/share/NAME`; `--launcher FILE` supplies a package-specific launcher. The installer refuses to overwrite an unrelated data directory and `pkg remove NAME` removes only the installed package's marked data tree. The provenance object records build inputs, not evidence of runtime behavior.
+
+`build.py pack-data DIRECTORY --name NAME --source CATALOG --provenance PINS.json` uses the same archive and installer for packages with no executable or launcher. The private Zsh catalog includes the [optional interactive kit](zsh-kit.md), which is installed separately from Zsh and its completion data.
+
+`uv run rust-pkg/build.py inspect-catalog CATALOG` verifies every package receipt against the catalog and its payloads before emitting the CI summary. Run `bash rust-pkg/check-catalog.sh NEW_ABSOLUTE_WORK_DIRECTORY` to exercise the inspection CLI with generated catalogs.
 
 ## Existing port baseline
 
@@ -148,3 +152,13 @@ The `rust-pkg/gnulib-wasi.c` and `.h` entries on the stacked Bash, Zsh, GnuPG, L
 ## Opt-in fork snapshot profile
 
 See the [fork-profile README](fork-profile/README.md) for the producer command, exception modes, and regression checks.
+
+## Zsh process preview
+
+On macOS, use the host `tic` and `infocmp` from ncurses 6.6 when building Zsh. The system `tic` 6.0 can fail while generating `fallback.c` from the 6.6 terminfo database. With Homebrew ncurses installed, run `export PATH="$(brew --prefix ncurses)/bin:$PATH"` before starting the build. Check both tools with `tic -V` and `infocmp -V`.
+
+The `ci/wasm-pkg-zsh` branch selects `rust-pkg/zsh.sh` in the existing WASM pkg workflow. It builds the pinned, unmodified Zsh and ncurses releases against `process-overlay-version`. Binaryen emulates C function-pointer casts before Asyncify so ZLE can call completion hooks with the WASM ABI; the indexed snapshot profile runs afterward. Upstream `make install.fns` stages the functions, completions, and installable scripts as source, separate from the WASM binary. The data archive includes the Zsh, ncurses, and a-Shell process-overlay notices, plus the GPL v2 text for `_darcs`, whose original header and source are retained. The installed `zsh` launcher prepends the installed functions to `FPATH` and scripts to `PATH` using the current app container's `HOME`. It defaults to WasmKit; set `ASHELL_ZSH_ENGINE=wasm` for WebView. Run `pkg remove zsh` before upgrading an older package. Build success only proves an artifact exists; do not publish a package until both process-aware engines pass.
+
+On Simulator, also run `dash accept-zsh-startup.sh wasm /absolute/path/to/zsh.wasm` and repeat with `wasmkit`, in separate fresh directories. Keep the app's `TERMINFO` directory available: the interactive terminfo lookup can exceed the WASI linker's default 64 KiB stack, and a fallback lookup without that preopen can hide the crash. This smoke test checks startup and does not qualify live ZLE editing or job control. Install `axe` and `gtimeout` on the Mac. With the Simulator's main app terminal focused and its WebView loaded, run `bash rust-pkg/accept-zsh-zle.sh SIMULATOR BUNDLE wasm ZSH.wasm RECEIPTS` and repeat with `wasmkit` in a fresh receipts directory. It edits a line with arrow and Backspace key events and checks the exact result, shell status, and stderr. Run `bash rust-pkg/accept-zsh-completion.sh SIMULATOR BUNDLE ENGINE CATALOG RECEIPTS` for each engine to exercise the installed launcher in an isolated home, verify the standard autoload functions, and send real Tab events for command and path completion.
+
+Use `dash accept-zsh.sh wasm /absolute/path/to/zsh.wasm` from a fresh results directory on a process-aware a-Shell build. Repeat with `wasmkit` in a separate directory. The runner expects Zsh 5.9.2 and records stdout, stderr, and exit status for each `zsh -c` case, including exec replacement with a nonzero exit status. A desktop Zsh can check the fixture but cannot qualify either a-Shell engine. Interactive ZLE and foreground job control need a separate terminal check; this runner does not claim either.
