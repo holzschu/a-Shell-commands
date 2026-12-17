@@ -1,0 +1,82 @@
+--- a/configure
++++ b/configure
+@@ -16706,7 +16706,7 @@
+ *** (at least version $NEED_KSBA_VERSION using API $NEED_KSBA_API is required).
+ ***" >&6;}
+ fi
+-if test "$have_npth" = "no"; then
++if test "$have_npth" = "no" && test "$host_os" != wasi; then
+     die=yes
+     { $as_echo "$as_me:${as_lineno-$LINENO}:
+ ***
+--- a/g10/call-agent.c
++++ b/g10/call-agent.c
+@@ -246,14 +246,26 @@
+     rc = 0;
+   else
+     {
+-      rc = start_new_gpg_agent (&agent_ctx,
+-                                GPG_ERR_SOURCE_DEFAULT,
+-                                opt.agent_program,
+-                                opt.lc_ctype, opt.lc_messages,
+-                                opt.session_env,
+-                                opt.autostart?ASSHELP_FLAG_AUTOSTART:0,
+-                                opt.verbose, DBG_IPC,
+-                                NULL, NULL);
++      /* Only use the installed helper by default. Never search the cwd
++         or PATH for a program that handles private keys. */
++      const char *home = getenv ("HOME");
++      if (!opt.agent_program && home && *home == '/')
++        opt.agent_program = make_filename (home, "Documents", "bin",
++                                           "gpg-agent.wasm3", NULL);
++      const char *path = opt.agent_program;
++      const char *args[] = { path, "--no-options", "--homedir", gnupg_homedir (),
++                             "--disable-scdaemon", "--server", NULL };
++      assuan_fd_t keep[] = { 2, ASSUAN_INVALID_FD };
++      rc = opt.autostart && path && strchr (path, '/') ? assuan_new (&agent_ctx) : gpg_error (GPG_ERR_NO_AGENT);
++      if (!rc)
++        {
++          rc = assuan_pipe_connect (agent_ctx, path, args, keep, NULL, NULL, 0);
++          if (rc)
++            {
++              assuan_release (agent_ctx);
++              agent_ctx = NULL;
++            }
++        }
+       if (!opt.autostart && gpg_err_code (rc) == GPG_ERR_NO_AGENT)
+         {
+           static int shown;
+@@ -3465,3 +3477,11 @@
+   err = get_assuan_server_version (agent_ctx, 0, r_version);
+   return err;
+ }
++
++void
++close_pipe_agent (void)
++{
++  if (agent_ctx)
++    assuan_release (agent_ctx);
++  agent_ctx = NULL;
++}
+--- a/g10/gpg.c
++++ b/g10/gpg.c
+@@ -5696,6 +5696,8 @@
+ void
+ g10_exit( int rc )
+ {
++  extern void close_pipe_agent (void);
++  close_pipe_agent ();
+   if (rc)
+     ;
+   else if (log_get_errorcount(0))
+--- a/agent/gpg-agent.c
++++ b/agent/gpg-agent.c
+@@ -1417,6 +1417,8 @@
+     bind_textdomain_codeset (PACKAGE_GT, "UTF-8");
+ #endif
+
++  if (!pipe_server || is_daemon || is_supervised)
++    return 2;
+   if (!pipe_server && !is_daemon && !gpgconf_list && !is_supervised)
+     {
+      /* We have been called without any command and thus we merely

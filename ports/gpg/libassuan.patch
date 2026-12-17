@@ -1,0 +1,116 @@
+--- a/src/system-posix.c
++++ b/src/system-posix.c
+@@ -25,6 +25,7 @@
+
+ #include <stdlib.h>
+ #include <errno.h>
++#include <wasi/api.h>
+ #ifdef HAVE_STDINT_H
+ # include <stdint.h>
+ #endif
+@@ -282,92 +283,21 @@
+   if (pid == 0)
+     {
+       /* Child process (server side).  */
+-      int i;
+-      int n;
+       char errbuf[512];
+-      int *fdp;
+-      int fdnul;
++      __wasi_prestat_t preopen;
+
+       if (atfork)
+-	atfork (atforkvalue, 0);
+-
+-      fdnul = open ("/dev/null", O_WRONLY);
+-      if (fdnul == -1)
+-	{
+-	  TRACE1 (ctx, ASSUAN_LOG_SYSIO, "__assuan_spawn", ctx,
+-		  "can't open `/dev/null': %s", strerror (errno));
+-	  _exit (4);
+-	}
+-
+-      /* Dup handles to stdin/stdout. */
+-      if (fd_out != STDOUT_FILENO)
+-	{
+-	  if (dup2 (fd_out == ASSUAN_INVALID_FD ? fdnul : fd_out,
+-		    STDOUT_FILENO) == -1)
+-	    {
+-	      TRACE1 (ctx, ASSUAN_LOG_SYSIO, "__assuan_spawn", ctx,
+-		      "dup2 failed in child: %s", strerror (errno));
+-	      _exit (4);
+-	    }
+-	}
+-
+-      if (fd_in != STDIN_FILENO)
+-	{
+-	  if (dup2 (fd_in == ASSUAN_INVALID_FD ? fdnul : fd_in,
+-		    STDIN_FILENO) == -1)
+-	    {
+-	      TRACE1 (ctx, ASSUAN_LOG_SYSIO, "__assuan_spawn", ctx,
+-		      "dup2 failed in child: %s", strerror (errno));
+-	      _exit (4);
+-	    }
+-	}
+-
+-      /* Dup stderr to /dev/null unless it is in the list of FDs to be
+-	 passed to the child. */
+-      fdp = fd_child_list;
+-      if (fdp)
+-	{
+-	  for (; *fdp != -1 && *fdp != STDERR_FILENO; fdp++)
+-	    ;
+-	}
+-      if (!fdp || *fdp == -1)
+-	{
+-	  if (dup2 (fdnul, STDERR_FILENO) == -1)
+-	    {
+-	      TRACE1 (ctx, ASSUAN_LOG_SYSIO, "pipe_connect_unix", ctx,
+-		      "dup2(dev/null, 2) failed: %s", strerror (errno));
+-	      _exit (4);
+-	    }
+-	}
+-      close (fdnul);
+-
+-      /* Close all files which will not be duped and are not in the
+-	 fd_child_list. */
+-      n = get_max_fds ();
+-      for (i = 0; i < n; i++)
+-	{
+-	  if (i == STDIN_FILENO || i == STDOUT_FILENO || i == STDERR_FILENO)
+-	    continue;
+-	  fdp = fd_child_list;
+-	  if (fdp)
+-	    {
+-	      while (*fdp != -1 && *fdp != i)
+-		fdp++;
+-	    }
+-
+-	  if (!(fdp && *fdp != -1))
+-	    close (i);
+-	}
+-      gpg_err_set_errno (0);
+-
+-      if (! name)
+-	{
+-	  /* No name and no args given, thus we don't do an exec
+-	     but continue the forked process.  */
+-	  *argv = "server";
+-
+-	  /* FIXME: Cleanup.  */
+-	  return 0;
+-	}
++        atfork (atforkvalue, 0);
++      if (!name || fd_in < 0 || fd_out < 0
++          || dup2 (fd_out, STDOUT_FILENO) < 0
++          || dup2 (fd_in, STDIN_FILENO) < 0)
++        _exit (4);
++
++      /* The agent needs its guest filesystem after exec. The named
++         WASI preopens are capabilities, not extra ends of the pipes. */
++      int limit = get_max_fds ();
++      for (int i = 3; i < limit; i++)
++        if (__wasi_fd_prestat_get (i, &preopen))
++          close (i);
+
+       execv (name, (char *const *) argv);
