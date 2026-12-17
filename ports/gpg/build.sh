@@ -7,16 +7,19 @@ here=$(cd "$(dirname "$0")" && pwd)
 pkg=$(cd "$here/../../rust-pkg" && pwd)
 cache=${1:?usage: build.sh SOURCE_CACHE NEW_OUTPUT_DIRECTORY}
 out=${2:?missing new output directory}
+sdk=${WASI_SDK_PATH:?set WASI_SDK_PATH to WASI SDK 34}
+grep -Fxq '34.0' "$sdk/VERSION"
 mkdir -p "$cache"
 cache=$(cd "$cache" && pwd)
-root=$(mktemp -d "$cache/build.XXXXXXXX")
-echo "Build directory: $root"
-# shellcheck source=../../rust-pkg/wasi-env.sh
-source "$pkg/wasi-env.sh" "$root" || exit
 mkdir "$out"
 out=$(cd "$out" && pwd)
+export ASHELL_SOURCE=${ASHELL_SOURCE:-"$pkg/../process-overlay"}
+ASHELL_SOURCE=$(cd "$ASHELL_SOURCE" && pwd)
+root=$(mktemp -d "$cache/build.XXXXXXXX")
+echo "Build directory: $root"
 cd "$root"
 mkdir include prefix
+git -C "$ASHELL_SOURCE" archive "$(<"$pkg/process-overlay-version")" wasm-process | tar -xf -
 while read -r sha name; do
     if [[ ! -f $cache/$name ]]; then
         curl -fsSL --retry 2 "https://gnupg.org/ftp/gcrypt/${name%-*}/$name" -o "$name"
