@@ -1,0 +1,19 @@
+--- a/perl.c
++++ b/perl.c
+@@ -4238,6 +4238,16 @@
+     if (fdscript >= 0) {
+         rsfp = PerlIO_fdopen(fdscript,PERL_SCRIPT_MODE);
+     }
++    else if (PL_e_script) {
++        /* WASI has no /dev/null. read_e_script supplies the entire source
++         * and EOF. Give the parser its own duplicate descriptor to close. */
++        int copy = PerlLIO_dup(0);
++        rsfp = copy < 0 ? NULL : PerlIO_fdopen(copy, PERL_SCRIPT_MODE);
++        if (copy < 0 && errno == EBADF)
++            rsfp = PerlIO_tmpfile();
++        if (!rsfp && copy >= 0)
++            PerlLIO_close(copy);
++    }
+     else if (!*scriptname) {
+         forbid_setid(0, *suidscript);
+         return NULL;
