@@ -1,0 +1,12 @@
+--- a/src/LYUtils.c
++++ b/src/LYUtils.c
+@@ -1 +1,2 @@
++#include <pwd.h>
+ /*
+@@ -7265,3 +7266,5 @@
+ #endif
+-    code = system(command);
++    /* External commands are disabled. The HTTPS loader uses a fixed argv. */
++    errno = ENOSYS;
++    code = -1;
+     saved_errno = errno;

@@ -1,0 +1,118 @@
+--- a/recipes/config.sh
++++ b/recipes/config.sh
+@@ -268,3 +268,3 @@
+ d_fmin='define'
+-d_fork='undef'
++d_fork='define'
+ d_fp_class='undef'
+@@ -689,3 +689,3 @@
+ d_wait4='undef'
+-d_waitpid='undef'
++d_waitpid='define'
+ d_wcrtomb='define'
+@@ -738,3 +738,3 @@
+ find=''
+-firstmakefile='makefile'
++firstmakefile='GNUmakefile'
+ flex=''
+@@ -875,3 +875,3 @@
+ i_sysvfs='undef'
+-i_syswait='undef'
++i_syswait='define'
+ i_termio='undef'
+@@ -939,3 +939,3 @@
+ libpth=''
+-libs='@BUILD@/stubs/wasi-stubs.o @BUILD@/stubs/wasi-memchr.o @BUILD@/stubs/wasi-posix-stubs.o -lm'
++libs='@BUILD@/stubs/wasi-stubs.o @BUILD@/stubs/wasi-posix-stubs.o -lm'
+ libsdirs=''
+@@ -950,3 +950,3 @@
+ ln='ln'
+-lns='/usr/bin/ln -s'
++lns='/bin/ln -s'
+ localtime_r_proto='0'
+@@ -1034,3 +1034,3 @@
+ perladmin='wasi-perl@localhost'
+-perllibs='@BUILD@/stubs/wasi-stubs.o @BUILD@/stubs/wasi-memchr.o @BUILD@/stubs/wasi-posix-stubs.o -lm'
++perllibs='@BUILD@/stubs/wasi-stubs.o @BUILD@/stubs/wasi-posix-stubs.o -lm'
+ perlpath='/usr/local/bin/perl'
+--- a/recipes/wasi-cc
++++ b/recipes/wasi-cc
+@@ -4,5 +4,3 @@
+ #
+-# - setjmp/longjmp are lowered to WebAssembly exception handling in the standard encoding
+-#   (-wasm-use-legacy-eh=false); the legacy encoding is refused by the wasmtime we target.
+-#   Every object must carry the same flags, or the module links but fails at run time.
++# Asyncify needs legacy exception handling. Translate to standard EH after instrumentation.
+ # - wasi-libc declares signal(), getpid(), times()/clock() and mmap() only behind its
+@@ -32,3 +30,3 @@
+ set -- --target=wasm32-wasip1 --sysroot="$sysroot" \
+-    -mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=false \
++    -mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=true \
+     -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS -D_WASI_EMULATED_GETPID \
+@@ -36,11 +34,7 @@
+     "$@"
+-# The sandbox refuses processes and signals by standing in for the Perl functions that would
+-# start or signal one (sandbox-refusals.c), and types a sysopen handle as Linux does
+-# (PerlIO_intmode2str, in the same file): each is wrapped at every link, which changes only a
+-# link that calls it, and the archive that holds the stand-ins is linked once it is built. A
+-# perl link without the archive fails on the missing __wrap_ symbols instead of linking quietly.
++# Keep the Perl compatibility wrappers for features without a process overlay.
+ refusals="$here/../build/stubs/libwasi-perl-refusals.a"
+ wraps=
+-for s in Perl_pp_fork Perl_pp_wait Perl_pp_waitpid Perl_pp_alarm Perl_pp_pipe_op Perl_pp_getppid \
+-    Perl_do_exec3 Perl_do_aexec5 Perl_my_popen Perl_my_popen_list Perl_apply Perl_magic_setsig \
++for s in Perl_pp_alarm Perl_pp_pipe_op \
++    Perl_my_popen Perl_my_popen_list Perl_apply Perl_magic_setsig \
+     Perl_my_failure_exit Perl_my_unexec PerlIO_openn Perl_lex_start PerlIO_intmode2str; do
+@@ -48,21 +42,5 @@
+ done
+-# The guest numbers its own descriptors (wasi-fd-table.c): every wasi-libc function that hands a
+-# descriptor to the host is wrapped, and so are dup, dup2, dup3 and fcntl, which wasi-libc
+-# defines to fail, select, which must read Perl's bit vectors, and open and openat, which must
+-# read an open with no access mode as Linux does, and isatty, which answers for a regular file
+-# the table looked at before its open without asking the host. Each __wasi_ function is defined in one
+-# wasi-libc object and called from others, so the wrap catches every call. Unlike the refusals, these are wrapped in every
+-# program, so the archive is built before the first link and a link without it fails.
+-fdtable="$here/../build/stubs/libwasi-perl-fd-table.a"
+-for s in fd_advise fd_allocate fd_close fd_datasync fd_fdstat_get fd_fdstat_set_flags \
+-    fd_fdstat_set_rights fd_filestat_get fd_filestat_set_size fd_filestat_set_times fd_pread \
+-    fd_prestat_dir_name fd_prestat_get fd_pwrite fd_read fd_readdir fd_renumber fd_seek fd_sync \
+-    fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_link \
+-    path_open path_readlink path_remove_directory path_rename path_symlink path_unlink_file \
+-    poll_oneoff sock_accept sock_recv sock_send sock_shutdown; do
+-    wraps="$wraps,--wrap=__wasi_$s"
+-done
+-wraps="$wraps,--wrap=dup,--wrap=dup2,--wrap=dup3,--wrap=fcntl,--wrap=select,--wrap=open,--wrap=openat,--wrap=isatty"
+ if [ "$link" = yes ]; then
+-    set -- "$@" --no-wasm-opt "-Wl${wraps}" "$fdtable"
++    set -- "$@" --no-wasm-opt "-Wl${wraps}" "$here"/../../objects/*.o \
++        -Wl,--wrap=dup,--wrap=dup2,--wrap=fcntl,--wrap=chdir,--wrap=__wasilibc_find_relpath,--wrap=__wasilibc_find_relpath_alloc,--export=__stack_pointer
+     [ -f "$refusals" ] && set -- "$@" "$refusals"
+--- a/recipes/wasi-stubs.c
++++ b/recipes/wasi-stubs.c
+@@ -37,11 +37,5 @@
+
+-/* No processes and no signals between them. What a Perl program can reach of these is refused
+- * by sandbox-refusals.c before it gets here; these keep the link whole. */
+-int kill(pid_t pid, int sig) { (void)pid; (void)sig; errno = ENOSYS; return -1; }
+ /* There is no file creation mask to change; report the conventional one. */
+ mode_t umask(mode_t mask) { (void)mask; return 022; }
+-int execv(const char *path, char *const argv[]) { (void)path; (void)argv; errno = ENOSYS; return -1; }
+-int execvp(const char *file, char *const argv[]) { (void)file; (void)argv; errno = ENOSYS; return -1; }
+ int execl(const char *path, const char *arg, ...) { (void)path; (void)arg; errno = ENOSYS; return -1; }
+-pid_t wait(int *status) { (void)status; errno = ENOSYS; return -1; }
+ int PerlProc_pipe_cloexec(int *pipefd) { (void)pipefd; errno = ENOSYS; return -1; }
+--- a/recipes/include/wasi-perl-libc.h
++++ b/recipes/include/wasi-perl-libc.h
+@@ -20,3 +20,3 @@
+
+-/* No processes: these are refused with ENOSYS. */
++/* Process calls come from the a-Shell overlay. */
+ int kill(pid_t pid, int sig);
+@@ -27,3 +27,6 @@
+ pid_t wait(int *status);
++pid_t fork(void) __attribute__((returns_twice));
++pid_t getppid(void);
++pid_t waitpid(pid_t, int *, int);
+
+ /* Perl calls these for system() when the platform has no fork(); sandbox-refusals.c defines
