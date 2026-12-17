@@ -1,0 +1,26 @@
+--- a/WWW/Library/Implementation/HTTP.c
++++ b/WWW/Library/Implementation/HTTP.c
+@@ -450,2 +450,23 @@
+     static char empty[1];
++    extern char *lynx_fetch(const char *, size_t *, char **);
++    if (!anAnchor->isHEAD && !anAnchor->post_data) {
++        size_t length;
++        char *redirect, *data = lynx_fetch(arg, &length, &redirect);
++        FILE *body;
++        int result = HT_NOT_LOADED;
++
++        if (!data)
++            return HT_NOT_LOADED;
++        if (redirect) {
++            StrAllocCopy(redirecting_url, redirect);
++            result = HT_REDIRECTING;
++        } else if ((body = fmemopen(data, length, "r")) != NULL) {
++            result = HTParseFile(WWW_HTML, format_out, anAnchor, body, sink);
++            fclose(body);
++        }
++        free(data);
++        return result;
++    }
++    return HT_NOT_LOADED;
++
+     int s;			/* Socket number for returned data */
