@@ -1,0 +1,99 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -86,10 +86,7 @@
+ 
+ [dependencies.numbat]
+ version = "1.24.0"
+-
+-[dependencies.rustyline]
+-version = "16.0.0"
+-features = ["derive"]
++default-features = false
+ 
+ [dependencies.serde]
+ version = "1.0.195"
+@@ -110,3 +107,11 @@
+ 
+ [dev-dependencies.predicates]
+ version = "3"
++
++[target.'cfg(not(target_os = "wasi"))'.dependencies.numbat]
++version = "1.24.0"
++features = ["fetch-exchangerates", "plotting"]
++
++[target.'cfg(not(target_os = "wasi"))'.dependencies.rustyline]
++version = "16.0.0"
++features = ["derive"]
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,14 +1,18 @@
+ mod ansi_formatter;
++#[cfg(not(target_os = "wasi"))]
+ mod completer;
+ mod config;
++#[cfg(not(target_os = "wasi"))]
+ mod highlighter;
+ 
+ use ansi_formatter::ansi_format;
+ use colored::control::SHOULD_COLORIZE;
++#[cfg(not(target_os = "wasi"))]
+ use completer::NumbatCompleter;
+ use config::{
+     ColorMode, Config, EditMode, ExchangeRateFetchingPolicy, IntroBanner, PrettyPrintMode,
+ };
++#[cfg(not(target_os = "wasi"))]
+ use highlighter::NumbatHighlighter;
+ 
+ use itertools::Itertools;
+@@ -24,11 +28,13 @@
+ 
+ use anyhow::{Context as AnyhowContext, Result, bail};
+ use clap::Parser;
++#[cfg(not(target_os = "wasi"))]
+ use rustyline::config::Configurer;
++#[cfg(not(target_os = "wasi"))]
+ use rustyline::{
+     Completer, Editor, Helper, Hinter, Validator, error::ReadlineError, history::DefaultHistory,
++    EventHandler, Highlighter, KeyCode, KeyEvent, Modifiers,
+ };
+-use rustyline::{EventHandler, Highlighter, KeyCode, KeyEvent, Modifiers};
+ 
+ use std::io::{IsTerminal, Write};
+ use std::path::{Path, PathBuf};
+@@ -127,6 +133,7 @@
+     }
+ }
+ 
++#[cfg(not(target_os = "wasi"))]
+ #[derive(Completer, Helper, Hinter, Validator, Highlighter)]
+ struct NumbatHelper {
+     #[rustyline(Completer)]
+@@ -290,6 +297,12 @@
+             }
+         }
+ 
++        #[cfg(target_os = "wasi")]
++        if self.config.enter_repl {
++            bail!("Interactive editing is not available on WASI; use -e or a script file");
++        }
++
++        #[cfg(not(target_os = "wasi"))]
+         if self.config.enter_repl {
+             let mut currency_fetch_thread = if self.config.load_prelude
+                 && self.config.exchange_rates.fetching_policy
+@@ -312,6 +325,7 @@
+         run_result
+     }
+ 
++    #[cfg(not(target_os = "wasi"))]
+     fn repl(&mut self) -> Result<()> {
+         let interactive = std::io::stdin().is_terminal();
+         let history_path = self.get_history_path()?;
+@@ -376,6 +390,7 @@
+         result
+     }
+ 
++    #[cfg(not(target_os = "wasi"))]
+     fn repl_loop(
+         &mut self,
+         rl: &mut Editor<NumbatHelper, DefaultHistory>,
