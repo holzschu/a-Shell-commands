@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# Build an indexed WASI command with the process overlay.
+# Link a WASI command with the process overlay.
 set -euo pipefail
 unset CDPATH
+spawn_only=false
+if [[ ${1:-} == --spawn ]]; then
+  spawn_only=true
+  shift
+fi
 if (( $# < 2 )); then
-  echo "Usage: $0 NEW_OUTPUT.wasm INPUT.c|INPUT.o|INPUT.a ..." >&2
+  echo "Usage: $0 [--spawn] NEW_OUTPUT.wasm INPUT.c|INPUT.o|INPUT.a ..." >&2
   exit 2
 fi
 output=$1
@@ -14,10 +19,11 @@ if [[ -e "$output" || -L "$output" ]]; then
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 opt=${WASM_OPT:-wasm-opt}
-"$opt" --version | grep -Eq '^wasm-opt version 133([[:space:]]|$)'
+if ! "$spawn_only"; then
+  "$opt" --version | grep -Eq '^wasm-opt version 133([[:space:]]|$)'
+fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/ashell-fork.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-sdk=${WASI_SDK_PATH:?set WASI_SDK_PATH to WASI SDK 34}
 for source in "$@"; do
   # Clang can expand a response file even when only the basename starts with @.
   if [[ $source == @* || ${source##*/} == @* ]]; then
@@ -29,20 +35,25 @@ for source in "$@"; do
     exit 2
   fi
 done
-app=${ASHELL_SOURCE:-"$here/../process-overlay"}
-pin=$(<"$here/process-overlay-version")
-# Compile committed inputs even when the working tree is on a different branch.
-git -C "$app" archive "$pin" wasm-process | tar -xf - -C "$work"
-overlay=$work/wasm-process
+# shellcheck source=./wasi-env.sh
+source "$here/wasi-env.sh" "$work" || exit
 module=$work/guest.wasm
-"$sdk/bin/clang" -O2 -I"$overlay/include" -D_DEFAULT_SOURCE \
-  -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_MMAN \
-  -D_WASI_EMULATED_PROCESS_CLOCKS -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN "$@" \
-  "$overlay"/{process,signals,fork,accounts,resources,cwd,fd-flags}.c "$here/permissions.c" \
-  -Wl,--wrap=fcntl,--wrap=chdir,--wrap=chmod,--wrap=fchmod \
-  -Wl,--wrap=__wasilibc_find_relpath,--wrap=__wasilibc_find_relpath_alloc \
-  -Wl,--export=__stack_pointer -lwasi-emulated-signal -lwasi-emulated-getpid \
-  -lwasi-emulated-mman -lwasi-emulated-process-clocks -lsetjmp -o "$module"
+process_flags=(-DASHELL_WASI_IMAGE_SPAWN)
+process_sources=("${ashell_wasi_process_sources[@]}")
+link_flags=("${ashell_wasi_process_ldflags[@]}")
+if ! "$spawn_only"; then
+  process_flags+=(-DASHELL_WASI_IMAGE_EXEC)
+  process_sources+=("${ashell_wasi_fork_sources[@]}")
+  link_flags+=("${ashell_wasi_fork_ldflags[@]}")
+  ashell_wasi_libs+=(-lsetjmp)
+fi
+"$CC" -O2 "${ashell_wasi_cppflags[@]}" "${process_flags[@]}" "$@" "${process_sources[@]}" \
+  "${link_flags[@]}" "${ashell_wasi_libs[@]}" -o "$module"
+
+if "$spawn_only"; then
+  (set -o noclobber; cat "$module" > "$output")
+  exit
+fi
 "$opt" "$module" -O2 --asyncify --pass-arg=asyncify-imports@ashell_v1.process_fork \
   -o "$work/async.wasm"
 rustup run "$(<"$here/rust-toolchain-version")" cargo run --locked --release \

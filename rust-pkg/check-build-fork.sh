@@ -72,3 +72,17 @@ grep -F '"ashell_v1" "process_chmod_at"' "$work/reexec.wat" | grep -Fq '(param i
 grep -F '"ashell_v1" "process_fchmod"' "$work/reexec.wat" | grep -Fq '(param i32 i32) (result i32)'
 grep -Fq '(import "ashell_v1" "process_exec_at"' "$work/reexec.wat"
 echo 'fork/exec build passed'
+
+# A spawn-only command needs image lookup and wait, without the fork transform.
+git -C "$app" show "$pin:tests/process-api/posix-spawn.c" > "$work/spawn.c"
+WASM_OPT="$work/missing-wasm-opt" \
+  bash "$here/build-fork.sh" --spawn "$work/spawn.wasm" "$work/spawn.c"
+wasm-tools validate "$work/spawn.wasm"
+wasm-tools print "$work/spawn.wasm" > "$work/spawn.wat"
+grep -Fq '(import "ashell_v1" "process_spawn_at"' "$work/spawn.wat"
+grep -Fq '(import "ashell_v1" "process_wait"' "$work/spawn.wat"
+if grep -Eq '\(import "ashell_v1" "process_fork"|\(export "(__ashell_fork_|asyncify_)' "$work/spawn.wat"; then
+  echo 'Unexpected fork or Asyncify symbols in the spawn-only command' >&2
+  exit 1
+fi
+echo 'spawn-only build passed'

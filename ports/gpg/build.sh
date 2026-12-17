@@ -33,11 +33,11 @@ patch -d libassuan-3.0.2 -p1 < "$here/libassuan.patch"
 patch -d gnupg-2.5.24 -p1 < "$here/gnupg.patch"
 # Use the release header for the single-threaded pipe server.
 sed -e 's/@NPTH_CONFIG_HOST@/wasm32-wasi/' -e 's/@PACKAGE_VERSION@/1.8/' -e 's/@VERSION_NUMBER@/0x010800/' -e 's/@INSERT_SYS_TIME_H@/include <sys\/time.h>/' -e 's/@INSERT_TIME_H@/include <time.h>/' -e 's/@INSERT_SYS_SELECT_H@/include <sys\/select.h>/' -e 's/@INSERT_SIGNAL_H@/include <signal.h>/' -e 's/@INSERT_EXPOSE_RWLOCK_API@/0/' -e 's/_npth_socklen_t/socklen_t/g' -e '/@/d' npth-1.8/src/npth.h.in > include/npth.h
-export PATH="$sdk/bin:$root/prefix/bin:$PATH"
-export CC=clang AR=llvm-ar RANLIB=llvm-ranlib NM=llvm-nm STRIP=llvm-strip CC_FOR_BUILD=/usr/bin/cc
-export CPPFLAGS="-I$root/include -I$here/include -I$root/wasm-process/include -I$root/prefix/include -D_DEFAULT_SOURCE -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_MMAN"
+export PATH="$WASI_SDK_PATH/bin:$root/prefix/bin:$PATH"
+export CC_FOR_BUILD=/usr/bin/cc
+export CPPFLAGS="-I$root/include -I$here/include $CPPFLAGS -I$root/prefix/include"
 export CFLAGS="-O2 -ffile-prefix-map=$root=. -Wno-error=implicit-function-declaration -Wno-error=incompatible-function-pointer-types -Wno-error=int-conversion -fno-strict-aliasing"
-export LDFLAGS="-L$root/prefix/lib" LIBS="-lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-process-clocks -lwasi-emulated-mman"
+export LDFLAGS="-L$root/prefix/lib"
 export PKG_CONFIG_LIBDIR="$root/prefix/lib/pkgconfig" PKG_CONFIG_PATH=
 export GPGRT_CONFIG="$root/prefix/bin/gpgrt-config"
 configure() (
@@ -45,7 +45,7 @@ configure() (
     if [[ $1 == gnupg-* ]]; then prefix=/usr; fi
     cd "$1"
     shift
-    ./configure --build=aarch64-apple-darwin --host=wasm32-unknown-wasi --prefix="$prefix" --sysconfdir=/etc "$@"
+    ./configure --build=aarch64-apple-darwin --host="$ASHELL_WASI_HOST" --prefix="$prefix" --sysconfdir=/etc "$@"
 )
 configure libgpg-error-1.61 --disable-shared --disable-nls --disable-threads --disable-tests
 make -C libgpg-error-1.61/src -f Makefile -f "$here/objects.mk" generated
@@ -68,17 +68,18 @@ make -C "$src/common" -f Makefile -f "$here/objects.mk" generated
 make -C "$src/common" -j4 libcommon.a libgpgrl.a
 make -C "$src/kbx" -j4 libkeybox.a
 make -C "$src/regexp" -j4
-clang $CPPFLAGS $CFLAGS -c "$here/shim.c" -o shim.o
+read -r -a shim_flags <<< "$CPPFLAGS $CFLAGS"
+"$CC" "${shim_flags[@]}" -c "$here/shim.c" -o shim.o
 for tool in agent g10; do
     cmd=gpg
     if [[ $tool == agent ]]; then cmd=gpg-agent; fi
     # Link the actual command objects so the CRT cannot select a weak main.
     make -C "$src/$tool" -j4 -f Makefile -f "$here/objects.mk" wasm.a
     mkdir "$tool"
-    (cd "$tool" && llvm-ar x "../$src/$tool/wasm.a")
+    (cd "$tool" && "$AR" x "../$src/$tool/wasm.a")
     bash "$pkg/build-fork.sh" "$out/$cmd.wasm" shim.o "$tool"/*.o \
         "$src"/{kbx/libkeybox,common/libcommon,common/libgpgrl,regexp/libregexp}.a \
-        prefix/lib/{libksba,libassuan,libgcrypt,libgpg-error}.a wasm-process/{identity,tty}.c
+        prefix/lib/{libksba,libassuan,libgcrypt,libgpg-error}.a wasm-process/tty.c
     chmod +x "$out/$cmd.wasm"
     wasm-tools validate "$out/$cmd.wasm"
     wasm-tools print "$out/$cmd.wasm" | awk '/^  \(import / {print $2, $3}' > "$tool.imports"
@@ -100,10 +101,10 @@ while read -r sha name; do
     cp "$src"/COPYING* "$sources/$src/"
 done < "$here/checksums"
 (cd "$sources" && shasum -c -a 256 "$here/checksums")
-cp "$here"/{README.md,build.sh,checksums,gnupg.patch,libassuan.patch,objects.mk,shim.c,test.sh} "$sources/ports/gpg/"
+cp "$here"/{README.md,build.sh,checksums,gnupg.patch,libassuan.patch,objects.mk,shim.c,test.sh,test-homedir.sh} "$sources/ports/gpg/"
 cp "$here/include/__struct_sockaddr_un.h" "$sources/ports/gpg/include/"
 cp "$here/include/sys/socket.h" "$sources/ports/gpg/include/sys/"
-cp "$pkg"/{README.md,build.py,build-fork.sh,permissions.c,process-overlay-version,rust-toolchain-version} "$sources/rust-pkg/"
+cp "$pkg"/{README.md,build.py,build-fork.sh,wasi-env.sh,permissions.c,root.c,process-overlay-version,rust-toolchain-version} "$sources/rust-pkg/"
 cp "$pkg/fork-profile"/{Cargo.toml,Cargo.lock} "$sources/rust-pkg/fork-profile/"
 cp "$pkg/fork-profile/src/main.rs" "$sources/rust-pkg/fork-profile/src/"
 pin=$(<"$pkg/process-overlay-version")

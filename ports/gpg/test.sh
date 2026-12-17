@@ -23,6 +23,16 @@ fingerprint() {
 }
 
 run_gpg alice --version
+# Check homedir metadata through the client with an empty keyring and no agent.
+mkdir -m 0700 permissions
+run_gpg permissions --list-keys --no-autostart > /dev/null 2> private-home
+if grep -E 'unsafe (permissions|ownership)' private-home; then exit 1; fi
+chmod 0755 permissions
+run_gpg permissions --list-keys --no-autostart > /dev/null 2> public-home
+grep -F 'unsafe permissions' public-home
+if grep -F 'unsafe ownership' public-home; then exit 1; fi
+echo 'PASS homedir mode warning without an ownership warning'
+
 # Prove the private operation really requires a live agent.
 if run_gpg alice --no-autostart --quick-gen-key alice@example.invalid ed25519 sign 1d 2> offline; then
     exit 1
