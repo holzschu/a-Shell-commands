@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Exercise the compiler on a POSIX pipe and a descriptor handoff.
+set -euo pipefail
+unset CDPATH
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/ashell-build-check.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+pin=$(<"$here/process-overlay-version")
+app=${ASHELL_SOURCE:-"$here/../process-overlay"}
+# Reusing a GNU build directory could package an older, unindexed timeout.
+mkdir "$work/used"
+echo existing > "$work/used/build.log"
+if bash "$here/gnu-coreutils.sh" \
+  "$work/catalog" "$work/used" "$app" "$pin" 2>"$work/gnu-error"; then exit 1; fi
+grep -Fxq "GNU work directory already exists: $work/used" "$work/gnu-error"
+grep -Fxq existing "$work/used/build.log"
+# When both descriptors are free, the pipe write end can already be stdout.
+cc -std=c17 "$here/fork-profile/pipe.c" -o "$work/pipe"
+"$work/pipe" <&- >&-
+cp "$here/fork-profile/pipe.c" "$work/@pipe.c"
+if bash "$here/build-fork.sh" "$work/bad.wasm" "$work/@pipe.c" 2>"$work/error"; then exit 1; fi
+grep -Fq 'starts with @' "$work/error"
+for name in first second; do
+  bash "$here/build-fork.sh" "$work/$name.wasm" "$here/fork-profile/pipe.c"
+  wasm-tools validate "$work/$name.wasm"
+done
+cmp "$work/first.wasm" "$work/second.wasm"
+wasm-tools print "$work/first.wasm" > "$work/guest.wat"
+grep -Fq '(import "ashell_v1" "process_fork"' "$work/guest.wat"
+grep -Fq '(import "ashell_v1" "process_wait"' "$work/guest.wat"
+grep -Fq '(import "ashell_v1" "process_exec_at"' "$work/guest.wat"
+grep -Fq '(export "__ashell_fork_v1_memory"' "$work/guest.wat"
+grep -Fq '(export "asyncify_start_rewind"' "$work/guest.wat"
+if bash "$here/build-fork.sh" "$work/first.wasm" "$here/fork-profile/pipe.c"; then exit 1; fi
+cmp "$work/first.wasm" "$work/second.wasm"
+git -C "$app" show "$pin:tests/process-api/fork-reexec.c" > "$work/reexec.c"
+# Exercise the object and archive path used by GNU Make.
+git -C "$app" archive "$pin" wasm-process/include | tar -xf - -C "$work"
+sdk=$WASI_SDK_PATH/bin
+"$sdk/clang" -O2 -I"$work/wasm-process/include" -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_SIGNAL \
+  -Dmain=reexec_main -c "$work/reexec.c" -o "$work/reexec.o"
+"$sdk/llvm-ar" rcs "$work/reexec.a" "$work/reexec.o"
+echo 'int reexec_main(void); int main(void) { return reexec_main(); }' > "$work/main.c"
+"$sdk/clang" -c "$work/main.c" -o "$work/main.o"
+bash "$here/build-fork.sh" "$work/reexec.wasm" "$work/main.o" "$work/reexec.a"
+wasm-tools validate "$work/reexec.wasm"
+wasm-tools print "$work/reexec.wasm" > "$work/reexec.wat"
+grep -Fq '(import "ashell_v1" "process_fd_flags"' "$work/reexec.wat"
+grep -Fq '(import "ashell_v1" "process_exec_at"' "$work/reexec.wat"
+echo 'fork/exec build passed'
