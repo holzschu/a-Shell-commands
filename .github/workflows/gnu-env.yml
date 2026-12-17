@@ -1,0 +1,30 @@
+name: Build GNU env
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'build/gnu-env/**'
+      - '.github/workflows/gnu-env.yml'
+  pull_request:
+    paths:
+      - 'build/gnu-env/**'
+      - '.github/workflows/gnu-env.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build gnu-env.wasm
+        run: bash build/gnu-env/build.sh "$RUNNER_TEMP/gnu-env"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gnu-env
+          path: ${{ runner.temp }}/gnu-env/*
+          if-no-files-found: error

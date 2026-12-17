@@ -25,6 +25,7 @@ gawk
 getopt
 git
 glow
+gnu-env
 gnu-pw-mgr
 graphviz
 hexdump
@@ -56,6 +57,9 @@ paste
 printf
 qjs
 rg
+rust-coreutils
+rust-numbat
+rust-sd
 rs
 scheme-s7
 sd
