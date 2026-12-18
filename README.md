@@ -13,7 +13,7 @@ The idea is that we can share pre-compiled commands. Submit yours through pull-r
 
 ## Building GNU env
 
-On x86-64 Linux with Bash, Git, curl, GNU Make, a native C compiler and xz installed, run `bash build/gnu-env/build.sh out`. The script checks the source and toolchain archives before building `out/gnu-env.wasm` and prints its SHA-256. It also writes `out/gnu-env-source.tar.gz` with the corresponding sources and recipe. The "Build GNU env" workflow uploads both files as a build artifact; it does not publish to release `0.1`.
+On x86-64 Linux with Bash, Git, curl, GNU Make, a native C compiler and xz installed, run `bash build/gnu-env/build.sh out`. The script checks the source and toolchain archives before building `out/gnu-env.wasm` and prints its SHA-256. It also writes `out/gnu-env-source.tar.gz` with the corresponding sources, upstream provenance, and the recipe and overlay pin in their repository-relative paths. The "Build GNU env" workflow uploads both files as a build artifact; it does not publish to release `0.1`.
 
 ## List of commands, with their source code:
 

@@ -4,7 +4,9 @@ This opt-in package runs Lynx under WasmKit. The HTTPS loader forks a child, con
 
 ## Build on Apple Silicon
 
-Use WASI SDK 34, Binaryen 133, wasm-tools and the Rust toolchain named in `rust-pkg/rust-toolchain-version`. Set `WASI_SDK_PATH` to the SDK root and `ASHELL_SOURCE` to a checkout of a-Shell containing the commit in `rust-pkg/process-overlay-version`. From the repository root, choose an absolute build directory without spaces.
+Use WASI SDK 34, Binaryen 133, wasm-tools and the Rust toolchain named in `rust-pkg/rust-toolchain-version`. Set `WASI_SDK_PATH` to the SDK root and `ASHELL_SOURCE` to the absolute path of a `holzschu/a-shell` checkout containing the commit in `rust-pkg/process-overlay-version`. If the checkout lacks that commit, follow the fetch command printed by the build. You can also use the [shared overlay setup](../rust-pkg/README.md#set-up-once) and leave `ASHELL_SOURCE` unset.
+
+From the repository root, choose an absolute build directory without spaces.
 
 ```sh
 work=$(mktemp -d)
@@ -15,6 +17,8 @@ bash lynx/build.sh "$work" "$work"
 ```
 
 The build verifies both archives before extraction and prints the path to `lynx.wasm`. It links through `rust-pkg/build-fork.sh`. Each build uses a fresh directory.
+
+Run `bash lynx/check-build.sh "$work" "$work/overlay-check"` with the same archives, tools, SDK and upstream checkout. The check exercises invalid overlay paths and a checkout missing the pin, then builds Lynx and validates the finished Wasm module.
 
 ## Run
 

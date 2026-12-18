@@ -108,10 +108,10 @@ cp "$recipe_dir/gnu-coreutils.sh" "$recipe_dir/build-fork.sh" "$recipe_dir/wasi-
 mkdir -p "$sources/fork-profile/src"
 cp "$recipe_dir/fork-profile/"{Cargo.toml,Cargo.lock} "$sources/fork-profile/"
 cp "$recipe_dir/fork-profile/src/main.rs" "$sources/fork-profile/src/"
-git -C "$overlay_repo" archive --format=tar "$overlay_commit" LICENSE wasm-process > "$sources/ashell-overlay.tar"
+git -c tar.umask=0002 -C "$overlay_repo" archive --format=tar "$overlay_commit" LICENSE wasm-process > "$sources/ashell-overlay.tar"
 
 jq -n --arg version "$version" --arg source_url "$source_url" --arg archive_sha256 "$source_digest" \
-  --arg overlay_commit "$overlay_commit" --arg overlay_url "https://github.com/demrom/a-shell/tree/$overlay_commit/wasm-process" \
+  --arg overlay_commit "$overlay_commit" --arg overlay_url "https://github.com/holzschu/a-shell/tree/$overlay_commit/wasm-process" \
   '{source:"GNU coreutils",version:$version,source_url:$source_url,archive_sha256:$archive_sha256,overlay_commit:$overlay_commit,overlay_url:$overlay_url,wasi_sdk:34,binaryen:133}' \
   > "$work/provenance.json"
 for command in ls sort env timeout; do
