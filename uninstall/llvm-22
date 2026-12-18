@@ -1,8 +1,64 @@
 #! /bin/sh
+set -eu
+unset CDPATH
 
-# Default uninstall file for packages:
-packagename=${0##*/}
+library=$HOME/Library
+sdk=$library/ashell-posix-sdk
+previous=$library/.ashell-posix-sdk.previous
+work=$library/.llvm-22.lock
+inventory=$library/.llvm-22-files
+action=${1:-}
+case $action in
+	''|--sdk-only|--rollback) ;;
+	*) echo "Usage: $0 [--sdk-only|--rollback]" >&2; exit 2 ;;
+esac
+[ -d "$library" ] || exit 0
+mkdir "$work" || exit 1
+cleanup() {
+	if [ ! -e "$sdk" ] && [ -d "$work/active" ]; then
+		mv "$work/active" "$sdk" || return
+	fi
+	rm -rf "${work:?}"
+}
+trap cleanup 0
+trap 'exit 1' 1 2 15
 
-rm -rf ~/Library/usr
-# update commands list:
+for dir in "$sdk" "$previous"; do
+	[ ! -L "$dir" ] || exit 1
+	if [ -e "$dir" ]; then
+		[ -f "$dir/MANIFEST" ] || exit 1
+	fi
+done
+if [ "$action" = --rollback ]; then
+	if [ ! -d "$previous" ]; then
+		echo "llvm-22: no previous process SDK" >&2
+		exit 1
+	fi
+	echo "Restoring the previous process SDK"
+	if [ -d "$sdk" ]; then mv "$sdk" "$work/active"; fi
+	mv "$previous" "$sdk"
+	exit 0
+fi
+
+if [ -z "$action" ] && [ -f "$inventory" ]; then
+	# Delete the exact LLVM payload from the recorded install. Other files
+	# under Library/usr may belong to another package or to the user.
+	awk '!/^usr\/[A-Za-z0-9_.\/+@-]+$/ || /(^|\/)\.\.?(\/|$)/ || /\/$/ { exit 1 }' "$inventory"
+	# A user may have replaced a package directory with a symlink.
+	: > "$work/links"
+	if [ -e "$library/usr" ] || [ -L "$library/usr" ]; then
+		find "$library/usr" -type l -print > "$work/links"
+	fi
+	awk -v prefix="$library/" '
+		FILENAME == ARGV[1] { links[substr($0, length(prefix) + 1)] = 1; next }
+		{
+			for (path = $0; path != ""; sub(/\/?[^\/]+$/, "", path))
+				if (path in links) next
+			print
+		}
+	' "$work/links" "$inventory" > "$work/remove"
+	(cd "$library" && xargs rm -f < "$work/remove")
+	rm -f "$inventory"
+fi
+rm -rf "$sdk" "$previous"
 updateCommands

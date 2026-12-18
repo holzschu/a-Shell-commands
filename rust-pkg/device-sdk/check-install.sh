@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# Exercise stock pkg, serving only the GitHub LLVM downloads from local files.
+set -euo pipefail
+export LC_ALL=C COPYFILE_DISABLE=1
+unset CDPATH ASHELL_POSIX_SDK_URL ASHELL_POSIX_SDK_SHA256
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+inputs=$(cd "${1:?pass the directory containing both LLVM release archives}" && pwd -P)
+source_sdk=${2:?pass a staged local catalog or a built ashell-posix-sdk.tar.gz}
+work=$(mktemp -d "${TMPDIR:-/tmp}/ashell-device-sdk-install.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+export HOME="$work/home" APPNAME=a-Shell APPDIR="$work/app" FIXTURE_INPUTS="$inputs"
+export TMPDIR="$work/tmp" REAL_CURL
+REAL_CURL=$(PATH=/usr/bin:/bin type -P curl)
+mkdir -p "$HOME/tmp" "$HOME/Library/usr" "$TMPDIR" "$APPDIR/bin"
+export PATH="$APPDIR/bin:$PATH"
+
+for tool in chmod grep ls rm sh; do
+  ln -s "$(PATH=/usr/bin:/bin type -P "$tool")" "$APPDIR/bin/$tool"
+done
+cat > "$APPDIR/bin/curl" <<'SH'
+#!/bin/sh
+set -eu
+for arg do
+  case $arg in
+    https://github.com/holzschu/a-Shell-commands/releases/download/0.1/llvm-22*.tar.gz)
+      url=$arg ;;
+  esac
+done
+if [ -z "${url:-}" ]; then exec "$REAL_CURL" "$@"; fi
+# The package sends the trusted release URL followed by -o and a destination.
+while [ "$#" -gt 0 ] && [ "$1" != -o ]; do shift; done
+cp "$FIXTURE_INPUTS/${url##*/}" "$2"
+SH
+# These two app registration callbacks have no host counterpart.
+for tool in updateCommands mandocdb; do
+  printf '#!/bin/sh\nexit 0\n' > "$APPDIR/bin/$tool"
+done
+chmod +x "$APPDIR/bin/"{curl,mandocdb,updateCommands}
+
+catalog=$work/catalog
+asset=ashell-posix-sdk.tar.gz
+if [[ -d $source_sdk ]]; then
+  # The update tests replace files. Keep the original CI artifact intact.
+  mkdir -p "$catalog/"{packages,uninstall,sdk}
+  for file in list packages/llvm-22 uninstall/llvm-22 sdk/llvm-22 "sdk/$asset"; do
+    cp "$source_sdk/$file" "$catalog/$file"
+  done
+  archive=$source_sdk/sdk/$asset
+else
+  archive=$source_sdk
+  mkdir "$work/input"
+  cp "$archive" "$work/input/$asset"
+  (cd "$work/input" && shasum -a 256 "$asset" > "$asset.sha256")
+  bash "$here/stage-catalog.sh" "$work/input" "$catalog"
+fi
+digest() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
+pin() { printf '%s %s\n' "$(digest "$1")" "sdk/$asset" > "$catalog/sdk/llvm-22"; }
+# Install with the generated pin. Regenerating it here masked broken catalogs.
+app=${ASHELL_SOURCE:-"$repo/process-overlay"}
+git -C "$app" show "$(cat "$here/../process-overlay-version"):Resources/bin/pkg" > "$APPDIR/bin/pkg"
+export PKG_SERVER="file://$catalog/"
+pkg() { sh "$APPDIR/bin/pkg" "$@" llvm-22; }
+remove=$HOME/Documents/.pkg/llvm-22
+sdk=$HOME/Library/ashell-posix-sdk
+libc=$HOME/Library/usr/lib/wasm32-wasip1/libc.a
+printf 'unrelated\n' > "$HOME/Library/usr/user-file"
+
+pkg install
+test -f "$remove"
+test -f "$libc"
+test -f "$sdk/include/spawn.h"
+test -f "$sdk/lib/libashell-fork.a"
+(cd "$sdk" && shasum -a 256 -c SHA256SUMS)
+case ${CCC_OVERRIDE_OPTIONS:-} in
+  *wasm-use-legacy-eh=false*) base=llvm-22-modern.tar.gz ;;
+  *) base=llvm-22.tar.gz ;;
+esac
+member=$(tar -tzf "$inputs/$base" | awk '/usr\/lib\/wasm32-wasip1\/libc.a$/ { print }')
+tar -xOf "$inputs/$base" "$member" > "$work/expected-libc"
+cmp "$work/expected-libc" "$libc"
+mkdir -p "$work/mini/tmp"
+HOME="$work/mini" APPNAME="a-Shell mini" pkg install
+test ! -e "$work/mini/Library"
+
+cp "$sdk/MANIFEST" "$work/original"
+printf 'corrupt download\n' >> "$catalog/sdk/$asset"
+# pkg prints Done even when the installer fails. Check diagnostics and state.
+pkg update > "$work/bad-update.log" 2>&1
+grep -Fq 'SHA-256 mismatch' "$work/bad-update.log"
+cmp "$work/original" "$sdk/MANIFEST"
+cmp "$work/expected-libc" "$libc"
+
+mkdir "$work/next"
+tar -xzf "$archive" -C "$work/next"
+printf '\n# Update fixture\n' >> "$work/next/MANIFEST"
+(
+  cd "$work/next"
+  awk '$2 != "MANIFEST"' SHA256SUMS > new-sums
+  shasum -a 256 MANIFEST >> new-sums
+  mv new-sums SHA256SUMS
+  # Preserve the optional post-link tools when updating a fork-capable SDK.
+  tar -czf "$catalog/sdk/$asset" ./*
+)
+pin "$catalog/sdk/$asset"
+pkg update
+grep -Fq '# Update fixture' "$sdk/MANIFEST"
+# pkg can print Done after a failed reinstall. Require a fresh uninstall
+# receipt and both generations before testing rollback.
+mv "$remove" "$work/prior-uninstall"
+pkg install > "$work/reinstall.log" 2>&1
+if grep -q '^llvm-22:' "$work/reinstall.log"; then
+  cat "$work/reinstall.log" >&2
+  exit 1
+fi
+cmp "$work/prior-uninstall" "$remove"
+cmp "$work/next/MANIFEST" "$sdk/MANIFEST"
+cmp "$work/original" "$HOME/Library/.ashell-posix-sdk.previous/MANIFEST"
+sh "$remove" --rollback
+cmp "$work/original" "$sdk/MANIFEST"
+(cd "$sdk" && shasum -a 256 -c SHA256SUMS)
+if grep -Fxq 'postlink=1' "$work/original"; then
+  test -x "$sdk/tools/ashell-postlink"
+  cmp "$here/../fork-profile/LICENSE" "$sdk/licenses/postlink/ashell.txt"
+fi
+sh "$remove" --sdk-only
+test ! -e "$sdk"
+test -f "$libc"
+wasi=${WASI_SDK_PATH:?set WASI_SDK_PATH to WASI SDK 34.0}
+sysroot=$HOME/Library/usr
+cat > "$work/stock.c" <<'C'
+#include <stdio.h>
+int main(void) { return puts("stock WASI after SDK removal") < 0; }
+C
+"$wasi/bin/clang" --target=wasm32-wasip1 --sysroot="$sysroot" \
+  -resource-dir "$sysroot/lib/clang/22" -fwasm-exceptions \
+  "$work/stock.c" -lunwind -o "$work/stock.wasm"
+test "$(wasmtime run "$work/stock.wasm")" = 'stock WASI after SDK removal'
+
+# Uninstall both generations and keep files belonging to the user.
+pkg install
+cp "$archive" "$catalog/sdk/$asset"
+pin "$archive"
+pkg update
+mkdir "$work/user-headers"
+printf 'user header\n' > "$work/user-headers/readline.h"
+mv "$HOME/Library/usr/include/readline" "$work/saved-readline"
+ln -s "$work/user-headers" "$HOME/Library/usr/include/readline"
+pkg remove
+test ! -e "$sdk"
+test ! -e "$HOME/Library/.ashell-posix-sdk.previous"
+test ! -e "$remove"
+test ! -f "$libc"
+test -f "$HOME/Library/usr/user-file"
+test "$(cat "$work/user-headers/readline.h")" = 'user header'
+if [[ $# == 3 ]]; then
+  postlink=$3
+  # Start in a new home after the uninstall test deliberately replaced a sysroot path.
+  export HOME="$work/postlink-home"
+  mkdir -p "$HOME/tmp"
+  remove=$HOME/Documents/.pkg/llvm-22
+  sdk=$HOME/Library/ashell-posix-sdk
+  # The first archive is the ordinary SDK, the third argument ships tools.
+  pkg install
+  test ! -e "$sdk/tools"
+  cp "$postlink" "$catalog/sdk/$asset"
+  pin "$postlink"
+  pkg update
+  test -x "$sdk/tools/ashell-postlink"
+  cmp "$here/../fork-profile/LICENSE" "$sdk/licenses/postlink/ashell.txt"
+  test -f "$sdk/licenses/postlink/SOURCES"
+  (cd "$sdk" && shasum -a 256 -c SHA256SUMS)
+  sh "$remove" --rollback
+  test ! -e "$sdk/tools"
+  test ! -e "$sdk/licenses/postlink"
+
+  pkg update
+  cp "$archive" "$catalog/sdk/$asset"
+  pin "$archive"
+  pkg update
+  test ! -e "$sdk/tools"
+  sh "$remove" --rollback
+  (cd "$sdk" && shasum -a 256 -c SHA256SUMS)
+  test -x "$sdk/tools/ashell-postlink"
+  cmp "$here/../fork-profile/LICENSE" "$sdk/licenses/postlink/ashell.txt"
+  pkg remove
+  test ! -e "$sdk"
+  test ! -e "$HOME/Library/.ashell-posix-sdk.previous"
+  echo "llvm-22 $base postlink lifecycle passed"
+fi
+echo "llvm-22 $base pkg lifecycle passed"
