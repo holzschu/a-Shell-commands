@@ -53,6 +53,14 @@ Keep GNU Make (GPL-3.0-or-later) as an optional Wasm package outside the app bun
 
 - **ifne**, `moreutils-0.70`.
 
+If you downloaded the archive directly in Full, verify its checksum first. The bundled `tar` in Full 1313 could not decompress XZ. Use the bundled `xzdec` to unpack it in a fresh directory, then enter the source tree.
+
+```sh
+wasmkit "$APPDIR/bin/xzdec.wasm3" < moreutils-0.70.tar.xz > moreutils.tar
+tar -xf moreutils.tar
+cd moreutils-0.70
+```
+
 ```sh
 ASHELL_POSIX_PROFILE=fork clang ifne.c -o ifne.wasm
 ```
@@ -116,7 +124,9 @@ make
 
 The launcher selects GNU Make for this session and passes `SHELL=dash` to recursive builds. It leaves the bundled BSD make in place. Exit the session to restore the usual command lookup. Both steps returned 0 on the iOS Simulator in a Full integration build. Autoconf selected `cc`, `ar`, `ranlib` and the bundled `ld` without overrides. The bundled BSD make failed to build `am--depfiles` during configure. With GNU Make and no shell override, the Worker could not launch the app's absolute `bin/sh` path.
 
-The Full and Mini simulator runs used the same 297,407-byte `tests/example-reformatter` module, SHA-256 `4ee03e8a96e005fe4563285f75770d9b38e3e88faf5c316fd32641df97fe3c21`. It reproduced valid YAML byte for byte and returned 1 for the malformed input in both apps. The source archive was unmodified. These results used the updated Worker, shell, `expr` and `sed` frameworks. The physical iPhone build remains unverified.
+Keep Full in the foreground until Make finishes. On an iPhone running Full 1313, the build stopped making progress in the background. Bringing Full back to the foreground let the same process finish. Both `configure` and `make` returned 0. The optional `nm` and `dd` checks failed, and configure selected `sed` to truncate binary pipes.
+
+I packaged the resulting `tests/example-reformatter` on the iPhone with `pack-wasm` and installed it through `pkg` in Mini on the simulator. The installed file matched all 297,086 bytes from Full (SHA-256 `ec476b1453bad79fc82cf18035b31b06dc4b44c02ab03d39d2c5073a4cc2594c`). Both apps reproduced valid YAML byte for byte and returned 1 for the malformed input. I built unmodified LibYAML sources in Full 1313 with the Worker, Dash and ios_system changes. The phone still had the earlier SDK with process overlay `c293a4d` for this test.
 
 The generated `config.sub` canonicalizes the host to `wasm32-unknown-wasi`. Expect configure to report cross compilation, a static library, and the SDK compiler, archiver and ranlib. It tries `wasm32-wasi-gcc` and then `gcc` before `cc`. If it selects the wrong compiler, retry from a fresh extraction with `CC=cc` appended. For failed SDK archive tool lookups, append `AR=ar` or `RANLIB=ranlib` as needed. The release includes the generated build scripts and needs no regeneration.
 
@@ -170,7 +180,7 @@ Build Samurai in Full as shown above. Copy the resulting `samu` to a fresh direc
 python3 -B -m pip install --only-binary=:all: --platform any --target cli --no-compile typer==0.16.1 click==8.1.8 rich==14.3.4
 ```
 
-The iPhone test used dependencies copied into `cli` with Click 8.2.1. The command above uses Click 8.1.8 because Full's Rasterio excludes 8.2.x. On macOS, Python 3.13 with Full's pip 24.3.1 produced a byte-identical catalog with these wheels. Installing them directly from PyPI on the iPhone still needs verification.
+I ran this command in Full 1313 on an iPhone. Pip warned about missing dependencies for Fiona and Rasterio, then returned 0. Both `pack-wasm` and `inspect-catalog` worked with the packages in `cli`. Keep Click at 8.1.8 because Full's Rasterio excludes 8.2.x.
 
 Run these commands in the directory containing `samu.wasm`. Record the compiler and overlay you actually used in `samu.json`.
 
@@ -227,14 +237,6 @@ Full 1305 packaged both commands on the iPhone. The same catalog installed in Fu
 | xxhsum | 131506 | `6b2eab901d2e9ebc4dae138ef1b888ca5ed8fa12f434c6afb76bbf0d8662526c` |
 
 In an independent run, pristine `ifne` compiled on the phone with the fork profile. With the catalog Wasm `cat`, Full 1305 on iPhone and Mini on the simulator both transferred all 159,754 bytes and exited 0. On macOS, the previous runtime delivered the bytes but timed out waiting for EOF. WasmKitCommand `dba27c9` releases the extra writer after the child takes its descriptors. The native `cat` path still rejects the extra descriptor left open by `ifne` after `dup2`.
-
-LibYAML generated a byte-identical 485,873-byte `configure.lineno` on the phone after the sed fix. Full 1307 found the C compiler and accepted C11, but `configure` exited 127 when it tried to run `./config/config.sub`. A `cd` inside a command substitution had left the parent shell in `config`.
-
-Full 1308 used Dash `9f615bc` to restore the caller's directory. One run stopped logging at the Makefile include check. On a fresh run, the unmodified `./configure --host=wasm32-wasi` reported `arm-apple-darwin27.2.0` for the build system and `wasm32-unknown-wasi` for the host. It found sed, grep, ranlib and ar. The last logged check was parsing nm output. The shell reported `nm: not found`. Neither a successful configure exit nor a LibYAML build on the phone has been verified.
-
-Full 1310 on the iPhone passed the small Autoconf and BSD Make fixture. LibYAML generated all four Makefiles and `include/config.h`, then exited 1 during dependency tracking. The first command substitution inside a here-document took the output redirect intended for `cat`. The resulting `config.status` lacked the assignment to `MAKE` and tried to run `-f` as a command.
-
-With Dash `adf77ad`, Mini on the simulator ran the original LibYAML here-document that writes `INIT-COMMANDS` with fixed inputs. The output included `MAKE="make"` and matched all 5,453 bytes from desktop Dash. This check covers the shell fragment. A complete LibYAML build on the iPhone is still unverified.
 
 ## Installing from a trial catalog
 
