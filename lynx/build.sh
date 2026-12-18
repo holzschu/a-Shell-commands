@@ -46,6 +46,7 @@ env CC="${cc[*]}" AR="$SDK/bin/llvm-ar" RANLIB="$SDK/bin/llvm-ranlib" CFLAGS="-O
 # Leave the final link and Asyncify pass to the shared package builder.
 sed -i '' 's/^all: lynx[$]x$/all: $(OBJS)/' src/makefile
 make -j2
+echo "Lynx objects built. Linking $P/lynx.wasm with rust-pkg/build-fork.sh" >&2
 bash "$here/../rust-pkg/build-fork.sh" "$P/lynx.wasm" src/*.o \
     WWW/Library/Implementation/libwww.a "$P/nc/lib/libncurses.a" offline.o \
     "$overlay/tty.c" "$here/fetch.c"
