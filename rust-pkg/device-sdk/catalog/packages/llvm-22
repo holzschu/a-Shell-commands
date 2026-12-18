@@ -42,6 +42,7 @@ mkdir -p "$library" "$pkg"
 mkdir "$work" || fail "another llvm-22 operation holds $work"
 # Stage on the same volume. Keep the old paths until every rename succeeds.
 committed=no
+base_started=no
 activate() {
 	if [ -e "$2" ]; then
 		mv "$2" "$work/old-$3"
@@ -56,8 +57,50 @@ restore() {
 		if [ -e "$work/old-$2" ]; then mv "$work/old-$2" "$1" || return 1; fi
 	fi
 }
+# Batch sibling paths so updating thousands of headers takes only a few
+# invocations per directory. The private trees share the live volume.
+move_base_paths() {
+	source=$1 destination=$2 list=$3 parent=
+	set --
+	while IFS= read -r entry; do
+		path=$source/$entry
+		if [ ! -e "$path" ] && [ ! -L "$path" ]; then continue; fi
+		if [ "$#" -gt 0 ] && { [ "$parent" != "${entry%/*}" ] || [ "$#" -eq 64 ]; }; then
+			mv "$@" "$destination/$parent/"
+			set --
+		fi
+		parent=${entry%/*}
+		set -- "$@" "$path"
+	done < "$list"
+	if [ "$#" -gt 0 ]; then mv "$@" "$destination/$parent/"; fi
+}
+restore_base() {
+	while IFS= read -r entry; do
+		staged=$work/base/$entry
+		saved=$work/old-base/$entry
+		live=$library/$entry
+		if [ -e "$saved" ] || [ -L "$saved" ]; then
+			mv "$saved" "$live" || return 1
+		elif [ ! -e "$staged" ]; then
+			# The staged file moved into a previously absent path.
+			mv "$live" "$staged" || return 1
+		fi
+	done < "$work/base.files"
+	while IFS= read -r entry; do
+		saved=$work/old-base/$entry
+		if [ -e "$saved" ] || [ -L "$saved" ]; then
+			mv "$saved" "$library/$entry" || return 1
+		fi
+	done < "$work/obsolete"
+	# Work from children to parents. A directory can now contain other files.
+	LC_ALL=C sort -r "$work/created-dirs" > "$work/reverse-dirs" || return 1
+	while IFS= read -r entry; do
+		rmdir "$library/$entry" 2>/dev/null || :
+	done < "$work/reverse-dirs"
+}
 cleanup() {
 	if [ "$committed" = no ]; then
+		if [ "$base_started" = yes ]; then restore_base || return; fi
 		restore "$pkg/llvm-22" receipt || return
 		restore "$library/.llvm-22-files" inventory || return
 		# The outgoing SDK may already have moved to the rollback slot.
@@ -66,7 +109,6 @@ cleanup() {
 			mv "$work/failed-previous" "$work/old-sdk" || return
 		fi
 		restore "$sdk" sdk || return
-		restore "$library/usr" usr || return
 	fi
 	rm -rf "${work:?}"
 }
@@ -144,22 +186,49 @@ fi
 
 echo "Installing $asset"
 mkdir "$work/base"
-# Library/usr is shared. Preserve other packages while extracting into a
-# private tree so an interrupted download or a full disk cannot damage libc.
-if [ -d "$library/usr" ]; then cp -Rp "$library/usr" "$work/base/usr"; fi
 tar -xzf "$work/base.tar.gz" -C "$work/base"
+
+# Keep shared directories in place and save only paths LLVM replaces.
+# Visit parents before children so validation never walks a live symlink.
+awk '/\/$/ { sub(/\/$/, ""); print }' "$work/base.entries" > "$work/base.dirs"
+LC_ALL=C sort -u "$work/base.dirs" > "$work/dirs"
+while IFS= read -r entry; do
+	live=$library/$entry
+	[ ! -L "$live" ] || fail "unexpected symlink $live"
+	if [ -e "$live" ]; then [ -d "$live" ] || fail "expected a directory at $live"; fi
+	mkdir -p "$work/old-base/$entry"
+done < "$work/dirs"
+while IFS= read -r entry; do
+	[ -f "$work/base/$entry" ] || fail "staged sysroot is missing $entry"
+	[ ! -d "$library/$entry" ] || [ -L "$library/$entry" ] ||
+		fail "expected a file at $library/$entry"
+done < "$work/base.files"
 for dir in include lib share; do
-	[ ! -L "$work/base/usr/$dir" ] || fail "unexpected symlink usr/$dir"
 	for target in wasm32-wasip2 wasm32-wasip1-threads wasm32-wasi-threads; do
-		rm -rf "${work:?}/base/usr/${dir:?}/${target:?}"
+		printf '%s\n' "usr/$dir/$target"
 	done
-done
-activate "$work/base/usr" "$library/usr" usr
+done > "$work/obsolete"
+
+: > "$work/created-dirs"
+base_started=yes
+while IFS= read -r entry; do
+	if [ ! -d "$library/$entry" ]; then
+		if mkdir "$library/$entry"; then
+			printf '%s\n' "$entry" >> "$work/created-dirs"
+		else
+			[ -d "$library/$entry" ] && [ ! -L "$library/$entry" ] || exit 1
+		fi
+	fi
+done < "$work/dirs"
+cp "$work/base.files" "$work/inventory"
+move_base_paths "$library" "$work/old-base" "$work/obsolete"
+move_base_paths "$library" "$work/old-base" "$work/base.files"
+move_base_paths "$work/base" "$library" "$work/base.files"
 if [ ! -d "$sdk" ] || ! diff -qr "$sdk" "$work/new" >/dev/null; then
 	echo "Installing process SDK in $sdk"
 	activate "$work/new" "$sdk" sdk
 fi
-activate "$work/base.files" "$library/.llvm-22-files" inventory
+activate "$work/inventory" "$library/.llvm-22-files" inventory
 activate "$work/uninstall" "$pkg/llvm-22" receipt
 if [ -d "$work/old-sdk" ]; then
 	activate "$work/old-sdk" "$previous" previous

@@ -83,7 +83,7 @@ Publish the checked tarball and sidecar alongside each other as assets in the up
 
 Run the same staging command with the actual published HTTPS tarball URL as a third argument. The command checks the published bytes against the checked archive before generating `sdk/llvm-22`. Copy `packages/llvm-22`, `uninstall/llvm-22` and `sdk/llvm-22` from the generated catalog to the repository root in one change. Until then the default catalog continues to install the stock sysroot. The updated installer requires this pin. For catalog rollback, restore the previous pin and run `pkg update llvm-22`.
 
-The stock sysroot lives in `~/Library/usr`. The current overlay lives in `~/Library/ashell-posix-sdk`. An update retains its immediate predecessor, and reinstalling identical bytes preserves that predecessor. Run `sh "$HOME/Documents/.pkg/llvm-22" --rollback` to restore the previous overlay once. Run the same script with `--sdk-only` to remove both overlays and keep the stock sysroot. `pkg remove llvm-22` removes both overlays and the base payload recorded at installation.
+The stock sysroot lives in `~/Library/usr`. Updates unpack it privately, keep shared directories in place, and roll back the LLVM paths they changed if activation fails. The current overlay lives in `~/Library/ashell-posix-sdk`. An update retains its immediate predecessor, and reinstalling identical bytes preserves that predecessor. Run `sh "$HOME/Documents/.pkg/llvm-22" --rollback` to restore the previous overlay once. Run the same script with `--sdk-only` to remove both overlays and keep the stock sysroot. `pkg remove llvm-22` removes both overlays and the base payload recorded at installation.
 
 ## Driver interface
 

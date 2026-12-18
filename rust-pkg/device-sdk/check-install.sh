@@ -66,8 +66,27 @@ sdk=$HOME/Library/ashell-posix-sdk
 libc=$HOME/Library/usr/lib/wasm32-wasip1/libc.a
 printf 'unrelated\n' > "$HOME/Library/usr/user-file"
 
+# Another writer can add a header while LLVM is being unpacked.
+export REAL_TAR
+REAL_TAR=$(PATH=/usr/bin:/bin type -P tar)
+cat > "$APPDIR/bin/tar" <<'SH'
+#!/bin/sh
+set -eu
+case "$1:$2" in
+  -xzf:*/base.tar.gz)
+    mkdir -p "$HOME/Library/usr/include"
+    printf 'concurrent header\n' > "$HOME/Library/usr/include/other-package.h" ;;
+esac
+exec "$REAL_TAR" "$@"
+SH
+chmod +x "$APPDIR/bin/tar"
 pkg install
+rm "$APPDIR/bin/tar"
 test -f "$remove"
+if [[ $(cat "$HOME/Library/usr/include/other-package.h") != 'concurrent header' ]]; then
+  echo "LLVM activation lost an unrelated header written during staging" >&2
+  exit 1
+fi
 test -f "$libc"
 test -f "$sdk/include/spawn.h"
 test -f "$sdk/lib/libashell-fork.a"
@@ -84,8 +103,6 @@ cmp "$work/expected-libc" "$libc"
 # An interrupted update must leave the previous sysroot and receipt usable.
 cp "$remove" "$work/saved-receipt"
 cp "$sdk/MANIFEST" "$work/saved-manifest"
-export REAL_TAR
-REAL_TAR=$(PATH=/usr/bin:/bin type -P tar)
 cat > "$APPDIR/bin/tar" <<'SH'
 #!/bin/sh
 set -eu
@@ -144,8 +161,8 @@ cmp "$work/prior-uninstall" "$remove"
 cmp "$work/next/MANIFEST" "$sdk/MANIFEST"
 cmp "$work/original" "$HOME/Library/.ashell-posix-sdk.previous/MANIFEST"
 
-# Fail the final rename after the previous rollback copy has been moved.
-# The receipt and both installed generations must remain usable.
+# Fail a replacement after LLVM has installed the new libc. The receipt,
+# both SDK generations, and the previous sysroot must be restored.
 export REAL_MV
 REAL_MV=$(PATH=/usr/bin:/bin type -P mv)
 cat > "$APPDIR/bin/mv" <<'SH'
@@ -153,18 +170,34 @@ cat > "$APPDIR/bin/mv" <<'SH'
 set -eu
 case "$1:$2" in
   */old-sdk:*/.ashell-posix-sdk.previous)
+    cmp "$FIXTURE_LIBC" "$HOME/Library/usr/lib/wasm32-wasip1/libc.a"
+    printf 'another concurrent header\n' > "$HOME/Library/usr/include/rollback-survivor.h"
     echo "interrupted rollback rotation" >&2
     exit 1 ;;
 esac
 exec "$REAL_MV" "$@"
 SH
 chmod +x "$APPDIR/bin/mv"
+export FIXTURE_LIBC="$work/expected-libc"
+printf 'previous libc fixture\n' >> "$libc"
+cp "$libc" "$work/previous-libc"
+# A previously absent LLVM file must disappear again on rollback.
+missing=$HOME/Library/usr/include/readline/readline.h
+mv "$missing" "$work/previous-header"
+cp "$HOME/Library/.llvm-22-files" "$work/previous-inventory"
 cp "$catalog/sdk/$asset" "$work/update.tar.gz"
 cp "$archive" "$catalog/sdk/$asset"
 pin "$archive"
 pkg update > "$work/rotation.log" 2>&1
 rm "$APPDIR/bin/mv"
 grep -Fq 'interrupted rollback rotation' "$work/rotation.log" || { cat "$work/rotation.log"; exit 1; }
+cmp "$work/previous-libc" "$libc"
+test ! -e "$missing"
+test "$(cat "$HOME/Library/usr/include/rollback-survivor.h")" = 'another concurrent header'
+cmp "$work/previous-inventory" "$HOME/Library/.llvm-22-files"
+test ! -d "$HOME/Library/.llvm-22.lock"
+cp "$work/expected-libc" "$libc"
+mv "$work/previous-header" "$missing"
 cmp "$work/prior-uninstall" "$remove"
 cmp "$work/next/MANIFEST" "$sdk/MANIFEST"
 cmp "$work/original" "$HOME/Library/.ashell-posix-sdk.previous/MANIFEST"
