@@ -162,10 +162,17 @@ if $default_catalog; then
     { cat "$work/no-inventory.log"; exit 1; }
   test -f "$libc"
   test "$(cat "$HOME/Library/usr/user-file")" = unrelated
+  inventory=$HOME/Library/.llvm-22-files
+  ln -s "$HOME/Library/usr/user-file" "$inventory"
+  ASHELL_LLVM_STOCK_ONLY=1 pkg install > "$work/linked-inventory.log" 2>&1 || :
+  grep -Fq 'unexpected symlink' "$work/linked-inventory.log"
+  test -L "$inventory"
+  mv "$inventory" "$work/saved-link"
   # Recover even on versions of pkg that discard the failed receipt.
   ASHELL_LLVM_STOCK_ONLY=1 pkg install
   cmp "$catalog/uninstall/llvm-22" "$remove"
-  test -s "$HOME/Library/.llvm-22-files"
+  test -f "$inventory" && test -s "$inventory" && test ! -L "$inventory" || exit 1
+  test "$(cat "$work/saved-link")" = unrelated
   test -f "$libc"
   test ! -e "$sdk"
   mv "$HOME/Library/.llvm-22-files" "$work/repaired-inventory"
