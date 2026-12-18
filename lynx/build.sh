@@ -1,21 +1,26 @@
 #!/bin/bash
 set -euo pipefail
+unset CDPATH
 export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd)
-cd "${1:?directory containing pinned inputs}"
-shasum -a 256 -c "$here/inputs.sha256"
+inputs=${1:?directory containing pinned inputs}
+(cd "$inputs" && shasum -a 256 -c "$here/inputs.sha256")
 P=$(mktemp -d "${2:?absolute output directory}/build.XXXXXX")
 echo "Build directory $P"
 export TMPDIR="$P"
-SDK=${WASI_SDK_PATH:?set WASI_SDK_PATH to WASI SDK 34}
+SDK=$(cd "${WASI_SDK_PATH:?set WASI_SDK_PATH to WASI SDK 34}" && pwd -P)
+export WASI_SDK_PATH="$SDK"
+if [[ -n ${ASHELL_SOURCE:-} && $ASHELL_SOURCE != /* ]]; then
+    export ASHELL_SOURCE="$PWD/$ASHELL_SOURCE"
+fi
+# Use the same overlay as the final link without changing the configure flags.
+# shellcheck source=../rust-pkg/wasi-env.sh
+(source "$here/../rust-pkg/wasi-env.sh" "$P")
 export PATH="$SDK/bin:$PATH"
 mkdir "$P/lynx" "$P/curses"
-tar -xjf lynx2.9.3.tar.bz2 --strip-components=1 -C "$P/lynx"
-tar -xzf ncurses-6.6.tar.gz --strip-components=1 -C "$P/curses"
+tar -xjf "$inputs/lynx2.9.3.tar.bz2" --strip-components=1 -C "$P/lynx"
+tar -xzf "$inputs/ncurses-6.6.tar.gz" --strip-components=1 -C "$P/curses"
 overlay="$P/wasm-process"
-app=${ASHELL_SOURCE:-"$here/../process-overlay"}
-pin=$(<"$here/../rust-pkg/process-overlay-version")
-git -C "$app" archive "$pin" wasm-process | tar -xf - -C "$P"
 mkdir "$P/compat"
 cp "$overlay"/include/{grp,pwd,termios}.h "$P/compat/"
 # Preview 1 lacks netdb.h. Use only declarations, never Preview 2 libraries.
@@ -42,7 +47,7 @@ sed -i '' 's/^all: lynx[$]x$/all: $(OBJS)/' src/makefile
 make -j2
 bash "$here/../rust-pkg/build-fork.sh" "$P/lynx.wasm" src/*.o \
     WWW/Library/Implementation/libwww.a "$P/nc/lib/libncurses.a" offline.o \
-    "$overlay/identity.c" "$overlay/tty.c" "$here/fetch.c"
+    "$overlay/tty.c" "$here/fetch.c"
 wasm-tools validate "$P/lynx.wasm"
 )
 wasm-tools print "$P/lynx.wasm" | grep '(import ' > "$P/imports"

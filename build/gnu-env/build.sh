@@ -34,13 +34,14 @@ tar -xJf coreutils-9.12.tar.xz
 tar -xzf wasi-sdk.tar.gz --strip-components=1 -C sdk
 tar -xzf binaryen.tar.gz --strip-components=1 -C binaryen
 
-# The POSIX spawn shim is the public revision used by the #97 guest.
-overlay_commit=7cee4ec8df11cfe0210ecafd1c42f60e7b5efefb
+overlay_commit=$(<"$recipe/../../rust-pkg/process-overlay-version")
+[[ $overlay_commit =~ ^[0-9a-f]{40}$ ]]
+overlay_repo=https://github.com/holzschu/a-shell.git
 git init -q overlay
-git -C overlay remote add origin https://github.com/demrom/a-shell.git
-git -C overlay sparse-checkout set wasm-process
+git -C overlay remote add origin "$overlay_repo"
 git -C overlay fetch --depth=1 --filter=blob:none origin "$overlay_commit"
-git -C overlay checkout -q --detach "$overlay_commit"
+git -c tar.umask=0002 -C "$work/overlay" archive --format=tar "$overlay_commit" LICENSE wasm-process >"$work/ashell-overlay.tar"
+tar -xf "$work/ashell-overlay.tar" -C "$work/overlay"
 
 export LC_ALL=C SOURCE_DATE_EPOCH=0
 source="$work/coreutils-9.12"
@@ -83,13 +84,16 @@ ashell_replaced = getdtablesize getlocalename_l-unsafe
 override lib_libcoreutils_a_OBJECTS = $(filter-out $(addprefix lib/libcoreutils_a-,$(addsuffix .$(OBJEXT),$(ashell_unused) $(ashell_replaced))),$(am_lib_libcoreutils_a_OBJECTS)) $(ASHELL_GNULIB_OBJECT)
 lib/libcoreutils_a-opendirat.o lib/libcoreutils_a-fts.o lib/libcoreutils_a-backupfile.o: CPPFLAGS += -DASHELL_GNULIB_OPENDIRAT -include $(ASHELL_GNULIB_HEADER)
 lib/libcoreutils_a-time_rz.o lib/libcoreutils_a-mktime.o: CPPFLAGS += -include $(ASHELL_GNULIB_HEADER)
+src/env: private LDFLAGS += -Wl,--wrap=ashell_process_control
 MAKE
 
 "$work/binaryen/bin/wasm-opt" src/env -O2 -o "$work/gnu-env.wasm"
-git -C "$work/overlay" archive --format=tar "$overlay_commit" LICENSE wasm-process >"$work/ashell-overlay.tar"
-tar -czf "$work/gnu-env-source.tar.gz" \
-    -C "$work" coreutils-9.12.tar.xz ashell-overlay.tar \
-    -C "$recipe" build.sh gnulib-wasi.c gnulib-wasi.h
+printf '{"overlay_commit":"%s","overlay_url":"%s"}\n' \
+    "$overlay_commit" "${overlay_repo%.git}/tree/$overlay_commit/wasm-process" > "$work/provenance.json"
+tar --format=ustar --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner --mode=0644 -cf - \
+    -C "$work" coreutils-9.12.tar.xz ashell-overlay.tar provenance.json \
+    -C "$recipe/../.." rust-pkg/process-overlay-version build/gnu-env/{build.sh,gnulib-wasi.c,gnulib-wasi.h} |
+    gzip -n > "$work/gnu-env-source.tar.gz"
 mv -- "$work/gnu-env.wasm" "$work/gnu-env-source.tar.gz" "$output/"
 cd "$output"
 sha256sum gnu-env.wasm

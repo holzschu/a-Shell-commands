@@ -122,16 +122,18 @@ cp "$recipe/GPL-2.0.txt" "$share/GPL-2.0.txt"
 printf '%s  %s\n' edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6 "$share/GPL-2.0.txt" | shasum -a 256 -c -
 cp "$source/LICENCE" "$share/LICENCE.zsh"
 cp "$term_source/COPYING" "$share/COPYING.ncurses"
-cp "$(git -C "$overlay" rev-parse --show-toplevel)/LICENSE" "$share/LICENSE.ashell"
 mkdir -p "$catalog/sources"
+git -c tar.umask=0002 -C "$ASHELL_SOURCE" archive --format=tar "$overlay_commit" LICENSE wasm-process > "$catalog/sources/ashell-overlay.tar"
+tar -xOf "$catalog/sources/ashell-overlay.tar" LICENSE > "$share/LICENSE.ashell"
 cp "$share/"{LICENCE.zsh,COPYING.ncurses,LICENSE.ashell,GPL-2.0.txt} "$catalog/sources/"
 cp "$recipe/"{zsh.sh,zsh-launcher.sh,wasi-env.sh,permissions.c,root.c,process-overlay-version} "$catalog/sources/"
 launcher_sha=$(shasum -a 256 "$recipe/zsh-launcher.sh" | awk '{print $1}')
 jq -n --arg version "$zsh_version" --arg url "$zsh_url" --arg sha "$zsh_sha" \
   --arg nversion "$ncurses_version" --arg nurl "$ncurses_url" --arg nsha "$ncurses_sha" --arg overlay "$overlay_commit" \
+  --arg overlay_url "https://github.com/holzschu/a-shell/tree/$overlay_commit/wasm-process" \
   --arg sdk "$sdk_version" --arg recipe "$recipe_commit" --arg toolchain "$rust_toolchain" \
   --arg rustc "$rustc_version" --arg launcher "$launcher_sha" \
-  '{source:"Zsh",version:$version,source_url:$url,archive_sha256:$sha,overlay_commit:$overlay,wasi_sdk:$sdk,binaryen:133,
+  '{source:"Zsh",version:$version,source_url:$url,archive_sha256:$sha,overlay_commit:$overlay,overlay_url:$overlay_url,wasi_sdk:$sdk,binaryen:133,
     recipe_commit:$recipe,rust_toolchain:$toolchain,rustc:$rustc,launcher_sha256:$launcher,
     ncurses:{version:$nversion,source_url:$nurl,archive_sha256:$nsha}}' > "$work/provenance.json"
 uv run "$recipe/build.py" pack-wasm "$work/zsh.wasm" --name zsh --source "$catalog" --provenance "$work/provenance.json" \

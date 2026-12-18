@@ -6,10 +6,12 @@ on:
     paths:
       - 'build/gnu-env/**'
       - '.github/workflows/gnu-env.yml'
+      - 'rust-pkg/process-overlay-version'
   pull_request:
     paths:
       - 'build/gnu-env/**'
       - '.github/workflows/gnu-env.yml'
+      - 'rust-pkg/process-overlay-version'
 
 permissions:
   contents: read
@@ -23,6 +25,45 @@ jobs:
           persist-credentials: false
       - name: Build gnu-env.wasm
         run: bash build/gnu-env/build.sh "$RUNNER_TEMP/gnu-env"
+      - name: Read pinned process overlay commit
+        id: overlay
+        run: |
+          commit=$(<rust-pkg/process-overlay-version)
+          [[ "$commit" =~ ^[a-f0-9]{40}$ ]]
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: holzschu/a-shell
+          ref: ${{ steps.overlay.outputs.commit }}
+          path: webview-host
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tests/process-api/webview-mailbox.cjs
+            /wasm_withWorker.js
+            /wasm_worker_wasm.js
+            /Resources/node_modules/@wasmer/wasi/
+            /Resources/node_modules/@wasmer/wasmfs/
+            /Resources/node_modules/randomfill/
+          persist-credentials: false
+      - name: Test GNU env with pinned WebView host
+        run: |
+          guest="$RUNNER_TEMP/gnu-env/gnu-env.wasm"
+          host="$GITHUB_WORKSPACE/webview-host"
+          node --input-type=module - "$guest" <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+
+          const guest = new WebAssembly.Module(readFileSync(process.argv[2]));
+          const imports = WebAssembly.Module.imports(guest);
+          for (const { module, name, kind } of imports) {
+            assert.equal(kind, 'function', `Import ${module}.${name} must be a function`);
+            if (module === 'ashell_v1') continue;
+            assert.equal(module, 'wasi_snapshot_preview1', `Unsupported import ${module}.${name}`);
+          }
+          const processImports = imports.filter(entry => entry.module === 'ashell_v1').map(entry => entry.name).sort();
+          assert.deepEqual(processImports, ['process_dup2', 'process_spawn', 'process_wait']);
+          JS
+          node "$host/tests/process-api/webview-mailbox.cjs" "$host/Resources" "$guest" "$host" 7 SDK=ok echo foo
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: gnu-env

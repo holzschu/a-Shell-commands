@@ -35,13 +35,12 @@ grep -Fq '(export "__ashell_fork_v1_memory"' "$work/guest.wat"
 grep -Fq '(export "asyncify_start_rewind"' "$work/guest.wat"
 if bash "$here/build-fork.sh" "$work/first.wasm" "$here/fork-profile/pipe.c"; then exit 1; fi
 cmp "$work/first.wasm" "$work/second.wasm"
-git -C "$app" show "$pin:tests/process-api/fork-reexec.c" > "$work/reexec.c"
-# Exercise the object and archive path used by GNU Make.
+# Exercise the object and archive path used by GNU Make with our own pipe guest.
 git -C "$app" archive "$pin" wasm-process/include | tar -xf - -C "$work"
 sdk=$WASI_SDK_PATH/bin
 "$sdk/clang" -O2 -I"$work/wasm-process/include" -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_SIGNAL \
-  -Dmain=reexec_main -c "$work/reexec.c" -o "$work/reexec.o"
-"$sdk/llvm-ar" rcs "$work/reexec.a" "$work/reexec.o"
+  -Dmain=pipe_main -c "$here/fork-profile/pipe.c" -o "$work/pipe.o"
+"$sdk/llvm-ar" rcs "$work/pipe.a" "$work/pipe.o"
 cat > "$work/main.c" <<'EOF'
 #include <errno.h>
 #include <fcntl.h>
@@ -50,21 +49,21 @@ cat > "$work/main.c" <<'EOF'
 #include <sys/stat.h>
 #include <unistd.h>
 
-int reexec_main(void);
+int pipe_main(int argc, char **argv);
 int main(int argc, char **argv) {
-    if (argc != 2) return reexec_main();
+    if (argc != 2) return pipe_main(argc, argv);
     char path[PATH_MAX + 1];
     memset(path, 'x', PATH_MAX);
     path[PATH_MAX] = 0;
     if (chmod(path, 0600) != -1 || errno != ENAMETOOLONG) return 3;
     if (chmod(argv[1], 0600)) return 1;
     int fd = open(argv[1], O_RDWR);
-    if (fd < 0 || fchmod(fd, 0640) || close(fd)) return 2;
+    if (fd < 0 || fcntl(fd, F_SETFD, FD_CLOEXEC) || fchmod(fd, 0640) || close(fd)) return 2;
     return fchmod(fd, 0600) != -1 || errno != EBADF;
 }
 EOF
 "$sdk/clang" -c "$work/main.c" -o "$work/main.o"
-bash "$here/build-fork.sh" "$work/reexec.wasm" "$work/main.o" "$work/reexec.a"
+bash "$here/build-fork.sh" "$work/reexec.wasm" "$work/main.o" "$work/pipe.a"
 wasm-tools validate "$work/reexec.wasm"
 wasm-tools print "$work/reexec.wasm" > "$work/reexec.wat"
 grep -Fq '(import "ashell_v1" "process_fd_flags"' "$work/reexec.wat"
@@ -74,7 +73,20 @@ grep -Fq '(import "ashell_v1" "process_exec_at"' "$work/reexec.wat"
 echo 'fork/exec build passed'
 
 # A spawn-only command needs image lookup and wait, without the fork transform.
-git -C "$app" show "$pin:tests/process-api/posix-spawn.c" > "$work/spawn.c"
+cat > "$work/spawn.c" <<'EOF'
+#include <spawn.h>
+#include <sys/wait.h>
+
+extern char **environ;
+
+int main(void) {
+    char *args[] = {"echo", "spawned", 0};
+    pid_t child;
+    int status;
+    if (posix_spawnp(&child, args[0], 0, 0, args, environ)) return 1;
+    return waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status);
+}
+EOF
 WASM_OPT="$work/missing-wasm-opt" \
   bash "$here/build-fork.sh" --spawn "$work/spawn.wasm" "$work/spawn.c"
 wasm-tools validate "$work/spawn.wasm"
