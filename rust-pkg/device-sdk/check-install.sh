@@ -153,7 +153,16 @@ esac
 exec "$REAL_TAR" "$@"
 SH
 chmod +x "$APPDIR/bin/tar"
-pkg install
+if $default_catalog; then
+  # The old installer left a stock sysroot and a receipt, but no inventory.
+  mv "$HOME/Library/.llvm-22-files" "$work/pre-migration-inventory"
+  printf '#!/bin/sh\n# Legacy receipt must be replaced, never run.\nexit 1\n' > "$remove"
+  pkg update
+  cmp "$catalog/uninstall/llvm-22" "$remove"
+  grep -Fxq usr/lib/wasm32-wasip1/libc.a "$HOME/Library/.llvm-22-files"
+else
+  pkg install
+fi
 rm "$APPDIR/bin/tar"
 test "$(cat "$old_target/foreign.h")" = 'another package'
 test "$(cat "$old_clang/foreign.txt")" = 'another resource'
@@ -338,6 +347,17 @@ C
   -resource-dir "$sysroot/lib/clang/22" -fwasm-exceptions \
   "$work/stock.c" -lunwind -o "$work/stock.wasm"
 test "$(wasmtime run "$work/stock.wasm")" = 'stock WASI after SDK removal'
+
+if $default_catalog; then
+  # Roll back the first SDK deployment without restoring the legacy uninstaller.
+  ASHELL_LLVM_STOCK_ONLY=1 pkg update
+  test ! -e "$sdk"
+  cmp "$catalog/uninstall/llvm-22" "$remove"
+  pkg remove
+  test ! -e "$libc"
+  test ! -e "$remove"
+  test "$(cat "$HOME/Library/usr/user-file")" = unrelated
+fi
 
 # Uninstall both generations and keep files belonging to the user.
 pkg install
