@@ -13,7 +13,11 @@ case $action in
 	*) echo "Usage: $0 [--sdk-only|--rollback]" >&2; exit 2 ;;
 esac
 [ -d "$library" ] || exit 0
-mkdir "$work" || exit 1
+mkdir "$work" || {
+	echo "llvm-22: cannot create $work. If another operation is running, wait for it." >&2
+	echo "After a forced quit, restart Full, keep the backup by moving $work to an unused path, then run pkg install llvm-22." >&2
+	exit 1
+}
 cleanup() {
 	if [ ! -e "$sdk" ] && [ -d "$work/active" ]; then
 		mv "$work/active" "$sdk" || return

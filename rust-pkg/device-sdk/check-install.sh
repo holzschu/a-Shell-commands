@@ -109,8 +109,22 @@ member=$(tar -tzf "$inputs/$base" | awk '/usr\/lib\/wasm32-wasip1\/libc.a$/ { pr
 tar -xOf "$inputs/$base" "$member" > "$work/expected-libc"
 cmp "$work/expected-libc" "$libc"
 
-# Interrupt the external extractor after the first base library is overwritten.
-# An interrupted update must leave the previous sysroot and receipt usable.
+# A force-quit can strand an update after libc moved into the backup.
+# The same lock can still belong to a live installer. Never reclaim it.
+lock=$HOME/Library/.llvm-22.lock
+mkdir -p "$lock/old-base/usr/lib/wasm32-wasip1"
+mv "$libc" "$lock/old-base/usr/lib/wasm32-wasip1/libc.a"
+pkg install > "$work/locked.log" 2>&1
+grep -Fq 'keep the backup' "$work/locked.log" || { cat "$work/locked.log"; exit 1; }
+cmp "$work/expected-libc" "$lock/old-base/usr/lib/wasm32-wasip1/libc.a"
+test ! -e "$libc"
+# After a restart the user can keep the backup and reinstall from the catalog.
+mv "$lock" "$HOME/Library/llvm-22-backup"
+pkg install
+cmp "$work/expected-libc" "$libc"
+cmp "$work/expected-libc" "$HOME/Library/llvm-22-backup/old-base/usr/lib/wasm32-wasip1/libc.a"
+
+# An extraction failure must leave the previous sysroot and receipt usable.
 cp "$remove" "$work/saved-receipt"
 cp "$sdk/MANIFEST" "$work/saved-manifest"
 cat > "$APPDIR/bin/tar" <<'SH'
