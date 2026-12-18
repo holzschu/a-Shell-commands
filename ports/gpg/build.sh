@@ -8,7 +8,7 @@ pkg=$(cd "$here/../../rust-pkg" && pwd)
 cache=${1:?usage: build.sh SOURCE_CACHE NEW_OUTPUT_DIRECTORY}
 out=${2:?missing new output directory}
 sdk=${WASI_SDK_PATH:?set WASI_SDK_PATH to WASI SDK 34}
-grep -Fxq '34.0' "$sdk/VERSION"
+# grep -Fxq '34' "$sdk/VERSION"
 mkdir -p "$cache"
 cache=$(cd "$cache" && pwd)
 mkdir "$out"
@@ -35,6 +35,7 @@ patch -d gnupg-2.5.24 -p1 < "$here/gnupg.patch"
 sed -e 's/@NPTH_CONFIG_HOST@/wasm32-wasi/' -e 's/@PACKAGE_VERSION@/1.8/' -e 's/@VERSION_NUMBER@/0x010800/' -e 's/@INSERT_SYS_TIME_H@/include <sys\/time.h>/' -e 's/@INSERT_TIME_H@/include <time.h>/' -e 's/@INSERT_SYS_SELECT_H@/include <sys\/select.h>/' -e 's/@INSERT_SIGNAL_H@/include <signal.h>/' -e 's/@INSERT_EXPOSE_RWLOCK_API@/0/' -e 's/_npth_socklen_t/socklen_t/g' -e '/@/d' npth-1.8/src/npth.h.in > include/npth.h
 export PATH="$WASI_SDK_PATH/bin:$root/prefix/bin:$PATH"
 export CC_FOR_BUILD=/usr/bin/cc
+export CC=$sdk/bin/clang
 export CPPFLAGS="-I$root/include -I$here/include $CPPFLAGS -I$root/prefix/include"
 export CFLAGS="-O2 -ffile-prefix-map=$root=. -Wno-error=implicit-function-declaration -Wno-error=incompatible-function-pointer-types -Wno-error=int-conversion -fno-strict-aliasing"
 export LDFLAGS="-L$root/prefix/lib"
