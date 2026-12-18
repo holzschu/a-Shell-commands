@@ -156,6 +156,12 @@ chmod +x "$APPDIR/bin/tar"
 if $default_catalog; then
   # The old installer left a stock sysroot and a receipt, but no inventory.
   mv "$HOME/Library/.llvm-22-files" "$work/pre-migration-inventory"
+  # An older installer may have fetched the new receipt without creating an inventory.
+  pkg remove > "$work/no-inventory.log" 2>&1 || :
+  grep -Fq 'ASHELL_LLVM_STOCK_ONLY=1 pkg install llvm-22' "$work/no-inventory.log" ||
+    { cat "$work/no-inventory.log"; exit 1; }
+  test -f "$libc"
+  test "$(cat "$HOME/Library/usr/user-file")" = unrelated
   printf '#!/bin/sh\n# Legacy receipt must be replaced, never run.\nexit 1\n' > "$remove"
   pkg update
   cmp "$catalog/uninstall/llvm-22" "$remove"

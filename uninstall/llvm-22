@@ -44,7 +44,12 @@ if [ "$action" = --rollback ]; then
 	exit 0
 fi
 
-if [ -z "$action" ] && [ -f "$inventory" ]; then
+if [ -z "$action" ]; then
+	# A legacy installer may have downloaded this receipt without recording its files.
+	if [ ! -f "$inventory" ] || [ ! -s "$inventory" ] || [ -L "$inventory" ]; then
+		echo "llvm-22: missing or invalid file inventory. Run ASHELL_LLVM_STOCK_ONLY=1 pkg install llvm-22 before removal." >&2
+		exit 1
+	fi
 	# Delete the exact LLVM payload from the recorded install. Other files
 	# under Library/usr may belong to another package or to the user.
 	awk '!/^usr\/[A-Za-z0-9_.\/+@-]+$/ || /(^|\/)\.\.?(\/|$)/ || /\/$/ { exit 1 }' "$inventory"
