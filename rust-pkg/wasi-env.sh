@@ -10,13 +10,28 @@ ashell_wasi_env() {
   fi
   here=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || return
   pin=$(<"$here/process-overlay-version") || return
-  app=$(CDPATH='' cd -- "${ASHELL_SOURCE:-"$here/../process-overlay"}" && pwd -P) || return
+  app=${ASHELL_SOURCE:-"$here/../process-overlay"}
+  # Validate the named Git root without searching its parents.
+  if [[ ! -d "$app" ]] || {
+    ! git rev-parse --resolve-git-dir "$app/.git" >/dev/null 2>&1 &&
+    ! git rev-parse --resolve-git-dir "$app" >/dev/null 2>&1
+  }; then
+    printf 'No a-Shell Git checkout at ASHELL_SOURCE=%s\n' "$app" >&2
+    echo 'Set ASHELL_SOURCE to a holzschu/a-shell checkout or follow the setup in rust-pkg/README.md.' >&2
+    return 1
+  fi
+  if ! GIT_NO_LAZY_FETCH=1 git -C "$app" rev-parse --verify --quiet "$pin^{commit}" >/dev/null; then
+    printf 'Missing wasm-process revision %s in ASHELL_SOURCE=%s\n' "$pin" "$app" >&2
+    printf 'Fetch it with: git -C %q fetch https://github.com/holzschu/a-shell.git %s\n' "$app" "$pin" >&2
+    return 1
+  fi
+  app=$(CDPATH='' cd -- "$app" && pwd -P) || return
   if [[ -e "$build/wasm-process" || -L "$build/wasm-process" ]]; then
     echo "Overlay directory already exists: $build/wasm-process" >&2
     return 1
   fi
   # The app checkout can be on a different commit from the build pin.
-  (set -o pipefail; git -C "$app" archive "$pin" wasm-process | tar -xf - -C "$build") || return
+  (set -o pipefail; git -c tar.umask=0002 -C "$app" archive "$pin" wasm-process | tar -xf - -C "$build") || return
 
   export WASI_SDK_PATH="$sdk"
   export ASHELL_SOURCE="$app"

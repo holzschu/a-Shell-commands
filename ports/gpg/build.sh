@@ -14,13 +14,14 @@ cache=$(cd "$cache" && pwd)
 mkdir "$out"
 out=$(cd "$out" && pwd)
 export ASHELL_SOURCE=${ASHELL_SOURCE:-"$pkg/../process-overlay"}
-ASHELL_SOURCE=$(cd "$ASHELL_SOURCE" && pwd)
+[[ $ASHELL_SOURCE == /* ]] || ASHELL_SOURCE="$PWD/$ASHELL_SOURCE"
 root=$(mktemp -d "$cache/build.XXXXXXXX")
 echo "Build directory: $root"
+# shellcheck source=../../rust-pkg/wasi-env.sh
+(source "$pkg/wasi-env.sh" "$root")
 cd "$root"
 mkdir include prefix
 pin=$(<"$pkg/process-overlay-version")
-git -c tar.umask=0002 -C "$ASHELL_SOURCE" archive "$pin" wasm-process | tar -xf -
 while read -r sha name; do
     if [[ ! -f $cache/$name ]]; then
         curl -fsSL --retry 2 "https://gnupg.org/ftp/gcrypt/${name%-*}/$name" -o "$name"
