@@ -32,6 +32,7 @@ case ${CCC_OVERRIDE_OPTIONS:-} in
 		base_sha=a9143caaccccf30b205959bcc6f264f9f2d2f22572919278400406e500224db7 ;;
 esac
 server=${PKG_SERVER:-https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/}
+server=${server%/}/
 
 library=$HOME/Library
 pkg=$HOME/Documents/.pkg
@@ -86,12 +87,6 @@ restore_base() {
 			mv "$live" "$staged" || return 1
 		fi
 	done < "$work/base.files"
-	while IFS= read -r entry; do
-		saved=$work/old-base/$entry
-		if [ -e "$saved" ] || [ -L "$saved" ]; then
-			mv "$saved" "$library/$entry" || return 1
-		fi
-	done < "$work/obsolete"
 	# Work from children to parents. A directory can now contain other files.
 	LC_ALL=C sort -r "$work/created-dirs" > "$work/reverse-dirs" || return 1
 	while IFS= read -r entry; do
@@ -203,12 +198,8 @@ while IFS= read -r entry; do
 	[ ! -d "$library/$entry" ] || [ -L "$library/$entry" ] ||
 		fail "expected a file at $library/$entry"
 done < "$work/base.files"
-for dir in include lib share; do
-	for target in wasm32-wasip2 wasm32-wasip1-threads wasm32-wasi-threads; do
-		printf '%s\n' "usr/$dir/$target"
-	done
-done > "$work/obsolete"
-
+# Earlier LLVM packages left untracked targets and Clang resources.
+# Without an ownership record, leave those paths alone.
 : > "$work/created-dirs"
 base_started=yes
 while IFS= read -r entry; do
@@ -221,7 +212,6 @@ while IFS= read -r entry; do
 	fi
 done < "$work/dirs"
 cp "$work/base.files" "$work/inventory"
-move_base_paths "$library" "$work/old-base" "$work/obsolete"
 move_base_paths "$library" "$work/old-base" "$work/base.files"
 move_base_paths "$work/base" "$library" "$work/base.files"
 if [ ! -d "$sdk" ] || ! diff -qr "$sdk" "$work/new" >/dev/null; then
@@ -234,6 +224,4 @@ if [ -d "$work/old-sdk" ]; then
 	activate "$work/old-sdk" "$previous" previous
 fi
 committed=yes
-# Remove the obsolete LLVM-18 path only after the new installation is complete.
-rm -rf "$library/lib/clang/18"
 updateCommands

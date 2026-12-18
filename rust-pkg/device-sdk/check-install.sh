@@ -66,6 +66,12 @@ sdk=$HOME/Library/ashell-posix-sdk
 libc=$HOME/Library/usr/lib/wasm32-wasip1/libc.a
 printf 'unrelated\n' > "$HOME/Library/usr/user-file"
 
+old_target=$HOME/Library/usr/include/wasm32-wasip2
+old_clang=$HOME/Library/lib/clang/18
+mkdir -p "$old_target" "$old_clang"
+printf 'another package\n' > "$old_target/foreign.h"
+printf 'another resource\n' > "$old_clang/foreign.txt"
+
 # Another writer can add a header while LLVM is being unpacked.
 export REAL_TAR
 REAL_TAR=$(PATH=/usr/bin:/bin type -P tar)
@@ -82,6 +88,10 @@ SH
 chmod +x "$APPDIR/bin/tar"
 pkg install
 rm "$APPDIR/bin/tar"
+test "$(cat "$old_target/foreign.h")" = 'another package'
+test "$(cat "$old_clang/foreign.txt")" = 'another resource'
+# pkg accepts either spelling of the catalog root.
+export PKG_SERVER="file://$catalog"
 test -f "$remove"
 if [[ $(cat "$HOME/Library/usr/include/other-package.h") != 'concurrent header' ]]; then
   echo "LLVM activation lost an unrelated header written during staging" >&2
@@ -118,6 +128,8 @@ SH
 chmod +x "$APPDIR/bin/tar"
 pkg update > "$work/interrupted.log" 2>&1
 rm "$APPDIR/bin/tar"
+test "$(cat "$old_target/foreign.h")" = 'another package'
+test "$(cat "$old_clang/foreign.txt")" = 'another resource'
 grep -Fq 'interrupted base extraction' "$work/interrupted.log" || { cat "$work/interrupted.log"; exit 1; }
 cmp "$work/expected-libc" "$libc"
 cmp "$work/saved-receipt" "$remove"
@@ -239,6 +251,8 @@ test ! -e "$HOME/Library/.ashell-posix-sdk.previous"
 test ! -e "$remove"
 test ! -f "$libc"
 test -f "$HOME/Library/usr/user-file"
+test "$(cat "$old_target/foreign.h")" = 'another package'
+test "$(cat "$old_clang/foreign.txt")" = 'another resource'
 test "$(cat "$work/user-headers/readline.h")" = 'user header'
 if [[ $# == 3 ]]; then
   postlink=$3
