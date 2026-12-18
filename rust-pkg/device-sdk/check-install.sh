@@ -374,6 +374,19 @@ mkdir "$work/user-headers"
 printf 'user header\n' > "$work/user-headers/readline.h"
 mv "$HOME/Library/usr/include/readline" "$work/saved-readline"
 ln -s "$work/user-headers" "$HOME/Library/usr/include/readline"
+if [[ $(id -u) != 0 ]]; then
+  # The pinned pkg discards failed receipts. Run the installed script directly
+  # for the failure, then exercise the normal package removal for the retry.
+  mkdir "$sdk/locked"
+  touch "$sdk/locked/item"
+  chmod 500 "$sdk/locked"
+  failed=false
+  sh "$remove" > "$work/partial-remove.log" 2>&1 || failed=true
+  chmod 700 "$sdk/locked"
+  test "$failed" = true
+  test -s "$HOME/Library/.llvm-22-files"
+  test -f "$sdk/MANIFEST"
+fi
 pkg remove
 test ! -e "$sdk"
 test ! -e "$HOME/Library/.ashell-posix-sdk.previous"

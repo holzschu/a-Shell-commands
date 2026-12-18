@@ -67,7 +67,14 @@ if [ -z "$action" ]; then
 		}
 	' "$work/links" "$inventory" > "$work/remove"
 	(cd "$library" && xargs rm -f < "$work/remove")
-	rm -f "$inventory"
 fi
-rm -rf "$sdk" "$previous"
+# A partial removal must leave enough information to retry.
+for dir in "$sdk" "$previous"; do
+	[ -d "$dir" ] || continue
+	for entry in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+		[ "$entry" = "$dir/MANIFEST" ] || rm -rf "$entry"
+	done
+	rm -rf "$dir"
+done
 updateCommands
+if [ -z "$action" ]; then rm -f "$inventory"; fi

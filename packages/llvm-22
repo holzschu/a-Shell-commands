@@ -123,7 +123,7 @@ done
 # Bind the receipt to this installer so a stale catalog response cannot
 # register the old uninstaller, which removed the entire shared sysroot.
 fetch "${server}uninstall/llvm-22" "$work/uninstall"
-verify_sha "$work/uninstall" 7388978792fdb564fd6a90eed1534e971ae71eda57b7813f4ed371c477f1dec0 uninstall/llvm-22
+verify_sha "$work/uninstall" 6af7088575773bcb50500d8e6532485cb84bd9659dce0b0b4ff6351fead8a7da uninstall/llvm-22
 
 stage_sdk() {
 	for dir in "$sdk" "$previous"; do
