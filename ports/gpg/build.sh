@@ -17,8 +17,9 @@ export ASHELL_SOURCE=${ASHELL_SOURCE:-"$pkg/../process-overlay"}
 [[ $ASHELL_SOURCE == /* ]] || ASHELL_SOURCE="$PWD/$ASHELL_SOURCE"
 root=$(mktemp -d "$cache/build.XXXXXXXX")
 echo "Build directory: $root"
+# Keep the WASI compiler, overlay headers and emulation flags in this shell.
 # shellcheck source=../../rust-pkg/wasi-env.sh
-(source "$pkg/wasi-env.sh" "$root")
+source "$pkg/wasi-env.sh" "$root"
 cd "$root"
 mkdir include prefix
 pin=$(<"$pkg/process-overlay-version")
