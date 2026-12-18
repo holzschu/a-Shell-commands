@@ -22,14 +22,16 @@ REAL_CURL=$(PATH=/usr/bin:/bin type -P curl)
 mkdir -p "$HOME/tmp" "$HOME/Library/usr" "$TMPDIR" "$APPDIR/bin"
 export PATH="$APPDIR/bin:$PATH"
 
-for tool in chmod grep ls rm sh; do
+for tool in chmod grep ls mkdir rm rmdir sh; do
   ln -s "$(PATH=/usr/bin:/bin type -P "$tool")" "$APPDIR/bin/$tool"
 done
 cat > "$APPDIR/bin/curl" <<'SH'
 #!/bin/sh
 set -eu
+status=
 for arg do
   case $arg in
+    '%{http_code}') status=200 ;;
     https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/*)
       path=${arg#https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/}
       source=$FIXTURE_CATALOG/${path#/} ;;
@@ -46,6 +48,7 @@ if [ -z "${source:-}" ]; then
 fi
 while [ "$#" -gt 0 ] && [ "$1" != -o ]; do shift; done
 if [ "$#" -gt 0 ]; then cp "$source" "$2"; else cat "$source"; fi
+printf '%s' "$status"
 SH
 # These two app registration callbacks have no host counterpart.
 for tool in updateCommands mandocdb; do
@@ -92,6 +95,17 @@ if $default_catalog; then
   cmp "$repo/list" "$work/search-list"
 fi
 pkg() { sh "$APPDIR/bin/pkg" "$@" llvm-22; }
+# Older pkg prints Done even when the installer fails. Check the caller's
+# diagnostic and disk state as well as the result reported by pkg.
+rejected_install() {
+  local log=$2 status=0
+  pkg "$1" > "$log" 2>&1 || status=$?
+  case $status in
+    0) grep -Fxq Done "$log" ;;
+    1) grep -Fxq 'Could not install llvm-22' "$log" ;;
+    *) return "$status" ;;
+  esac || { cat "$log"; return 1; }
+}
 remove=$HOME/Documents/.pkg/llvm-22
 sdk=$HOME/Library/ashell-posix-sdk
 libc=$HOME/Library/usr/lib/wasm32-wasip1/libc.a
@@ -106,7 +120,7 @@ printf 'another resource\n' > "$old_clang/foreign.txt"
 # A stale removal script must never be registered, even on a fresh install.
 mv "$catalog/uninstall/llvm-22" "$work/current-uninstall"
 printf '#!/bin/sh\n# Stale removal script\n' > "$catalog/uninstall/llvm-22"
-pkg install > "$work/stale-uninstall.log" 2>&1
+rejected_install install "$work/stale-uninstall.log"
 mv "$work/current-uninstall" "$catalog/uninstall/llvm-22"
 grep -Fq 'SHA-256 mismatch for uninstall/llvm-22' "$work/stale-uninstall.log" ||
   { cat "$work/stale-uninstall.log"; exit 1; }
@@ -120,7 +134,9 @@ test "$(cat "$old_clang/foreign.txt")" = 'another resource'
 # A missing SDK stops a normal install. The explicit stock-only install
 # succeeds with the same missing download and leaves the overlay absent.
 mv "$catalog/sdk/$asset" "$work/offline-sdk"
-pkg install > "$work/missing-sdk.log" 2>&1
+rejected_install install "$work/missing-sdk.log"
+grep -Fq "sdk/$asset" "$work/missing-sdk.log" ||
+  { cat "$work/missing-sdk.log"; exit 1; }
 test ! -e "$libc"
 test ! -e "$remove"
 test ! -e "$sdk"
@@ -164,7 +180,7 @@ if $default_catalog; then
   test "$(cat "$HOME/Library/usr/user-file")" = unrelated
   inventory=$HOME/Library/.llvm-22-files
   ln -s "$HOME/Library/usr/user-file" "$inventory"
-  ASHELL_LLVM_STOCK_ONLY=1 pkg install > "$work/linked-inventory.log" 2>&1 || :
+  ASHELL_LLVM_STOCK_ONLY=1 rejected_install install "$work/linked-inventory.log"
   grep -Fq 'unexpected symlink' "$work/linked-inventory.log"
   test -L "$inventory"
   mv "$inventory" "$work/saved-link"
@@ -214,7 +230,7 @@ cmp "$work/expected-libc" "$libc"
 lock=$HOME/Library/.llvm-22.lock
 mkdir -p "$lock/old-base/usr/lib/wasm32-wasip1"
 mv "$libc" "$lock/old-base/usr/lib/wasm32-wasip1/libc.a"
-pkg install > "$work/locked.log" 2>&1
+rejected_install install "$work/locked.log"
 grep -Fq 'keep the backup' "$work/locked.log" || { cat "$work/locked.log"; exit 1; }
 cmp "$work/expected-libc" "$lock/old-base/usr/lib/wasm32-wasip1/libc.a"
 test ! -e "$libc"
@@ -242,7 +258,7 @@ esac
 exec "$REAL_TAR" "$@"
 SH
 chmod +x "$APPDIR/bin/tar"
-pkg update > "$work/interrupted.log" 2>&1
+rejected_install update "$work/interrupted.log"
 rm "$APPDIR/bin/tar"
 test "$(cat "$old_target/foreign.h")" = 'another package'
 test "$(cat "$old_clang/foreign.txt")" = 'another resource'
@@ -257,8 +273,7 @@ test ! -e "$work/mini/Library"
 
 cp "$sdk/MANIFEST" "$work/original"
 printf 'corrupt download\n' >> "$catalog/sdk/$asset"
-# pkg prints Done even when the installer fails. Check diagnostics and state.
-pkg update > "$work/bad-update.log" 2>&1
+rejected_install update "$work/bad-update.log"
 grep -Fq 'SHA-256 mismatch' "$work/bad-update.log"
 cmp "$work/original" "$sdk/MANIFEST"
 cmp "$work/expected-libc" "$libc"
@@ -332,7 +347,7 @@ cp "$HOME/Library/.llvm-22-files" "$work/previous-inventory"
 cp "$catalog/sdk/$asset" "$work/update.tar.gz"
 cp "$archive" "$catalog/sdk/$asset"
 pin "$archive"
-pkg update > "$work/rotation.log" 2>&1
+rejected_install update "$work/rotation.log"
 rm "$APPDIR/bin/mv"
 grep -Fq 'interrupted rollback rotation' "$work/rotation.log" || { cat "$work/rotation.log"; exit 1; }
 cmp "$work/previous-libc" "$libc"
