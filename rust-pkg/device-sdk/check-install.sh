@@ -79,6 +79,11 @@ cat > "$APPDIR/bin/tar" <<'SH'
 #!/bin/sh
 set -eu
 case "$1:$2" in
+  -tzf:*/base.tar.gz)
+    # Full lists this AppleDouble record even when extraction consumes it.
+    "$REAL_TAR" "$@"
+    printf '%s\n' 'usr/share/._libc++'
+    exit 0 ;;
   -xzf:*/base.tar.gz)
     mkdir -p "$HOME/Library/usr/include"
     printf 'concurrent header\n' > "$HOME/Library/usr/include/other-package.h" ;;
@@ -98,6 +103,7 @@ if [[ $(cat "$HOME/Library/usr/include/other-package.h") != 'concurrent header' 
   exit 1
 fi
 test -f "$libc"
+test ! -e "$HOME/Library/usr/share/._libc++"
 test -f "$sdk/include/spawn.h"
 test -f "$sdk/lib/libashell-fork.a"
 (cd "$sdk" && shasum -a 256 -c SHA256SUMS)

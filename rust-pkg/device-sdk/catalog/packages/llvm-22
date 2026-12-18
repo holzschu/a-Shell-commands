@@ -149,7 +149,8 @@ verify_sha "$work/sdk.tar.gz" "$sdk_sha" "$sdk_url"
 fetch "https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$asset" "$work/base.tar.gz"
 verify_sha "$work/base.tar.gz" "$base_sha" "$asset"
 tar -tzf "$work/base.tar.gz" > "$work/base.entries"
-awk '!/\/$/' "$work/base.entries" > "$work/base.files"
+# iOS tar lists AppleDouble metadata but may consume it during extraction.
+awk '!/\/$/ && !/(^|\/)\._[^\/]*$/' "$work/base.entries" > "$work/base.files"
 fetch "${server}uninstall/llvm-22" "$work/uninstall"
 
 tar -tzf "$work/sdk.tar.gz" > "$work/sdk.entries"
