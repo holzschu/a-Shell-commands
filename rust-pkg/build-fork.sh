@@ -47,7 +47,8 @@ if ! "$spawn_only"; then
   link_flags+=("${ashell_wasi_fork_ldflags[@]}")
   ashell_wasi_libs+=(-lsetjmp)
 fi
-"$CC" -O2 "${ashell_wasi_cppflags[@]}" "${process_flags[@]}" "$@" "${process_sources[@]}" \
+"$CC" --target=wasm32-wasip1 --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" \
+  -O2 "${ashell_wasi_cppflags[@]}" "${process_flags[@]}" "$@" "${process_sources[@]}" \
   "${link_flags[@]}" "${ashell_wasi_libs[@]}" -o "$module"
 
 if "$spawn_only"; then

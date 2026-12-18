@@ -12,6 +12,8 @@ bash ports/ifne/build.sh /tmp/ifne-build
 
 The output directory must be new. It contains the verified release archive, patched source tree, `ifne.wasm` and `SHA256SUMS`. For an offline rebuild, pass the verified archive as the second argument. Build again into a second new directory and compare the two `SHA256SUMS` files.
 
+The shared linker explicitly selects `wasm32-wasip1` and the sysroot under `WASI_SDK_PATH`. It supplies the process overlay flags itself. Run `bash ports/ifne/check-build.sh /path/to/moreutils-0.70.tar.xz` to check the build with a Clang that defaults to the old target and has no default sysroot.
+
 For a native control, extract the original archive, run `make ifne` in the extracted directory, and pass the absolute path of that executable to `sh ports/ifne/test.sh`. On an a-Shell integration build with the process overlay, run the same fixture from a writable directory:
 
 ```sh
