@@ -97,7 +97,7 @@ cp "$archive" "$source/COPYING" "$recipe_dir/gnu-bash.sh" "$recipe_dir/wasi-main
   "$recipe_dir/"{build.py,wasi-env.sh,root.c,permissions.c,process-overlay-version,rust-toolchain-version} "$sources/"
 mkdir -p "$sources/fork-profile/src" "$sources/patches"
 cp "$registered_patch" "$sources/patches/"
-cp "$recipe_dir/fork-profile/"{Cargo.toml,Cargo.lock} "$sources/fork-profile/"
+cp "$recipe_dir/fork-profile/"{Cargo.toml,Cargo.lock,LICENSE} "$sources/fork-profile/"
 cp "$recipe_dir/fork-profile/src/main.rs" "$sources/fork-profile/src/"
 cp "$run/ashell-overlay.tar" "$sources/"
 jq -n --arg version "$version" --arg source_url "$source_url" --arg archive_sha256 "$source_digest" \

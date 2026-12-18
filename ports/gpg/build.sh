@@ -107,7 +107,7 @@ cp "$here"/{README.md,build.sh,checksums,gnupg.patch,libassuan.patch,objects.mk,
 cp "$here/include/__struct_sockaddr_un.h" "$sources/ports/gpg/include/"
 cp "$here/include/sys/socket.h" "$sources/ports/gpg/include/sys/"
 cp "$pkg"/{README.md,build.py,build-fork.sh,wasi-env.sh,permissions.c,root.c,process-overlay-version,rust-toolchain-version} "$sources/rust-pkg/"
-cp "$pkg/fork-profile"/{Cargo.toml,Cargo.lock} "$sources/rust-pkg/fork-profile/"
+cp "$pkg/fork-profile"/{Cargo.toml,Cargo.lock,LICENSE} "$sources/rust-pkg/fork-profile/"
 cp "$pkg/fork-profile/src/main.rs" "$sources/rust-pkg/fork-profile/src/"
 git -c tar.umask=0002 -C "$ASHELL_SOURCE" archive "$pin" LICENSE wasm-process | tar -xf - -C "$sources"
 jq -n --arg overlay "$pin" --arg overlay_url "https://github.com/holzschu/a-shell/tree/$pin/wasm-process" \
