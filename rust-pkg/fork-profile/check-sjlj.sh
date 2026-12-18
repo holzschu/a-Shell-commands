@@ -9,9 +9,28 @@ producer=$1 ashell=$2 sdk=$3 wabt=$4
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/ashell-fork-sjlj.XXXXXXXX")
 printf 'SJLJ receipts: %s\n' "$work"
+pin=$(<"$here/../process-overlay-version")
+git -C "$ashell" archive "$pin" wasm-process | tar -xf - -C "$work"
+cat > "$work/sjlj.c" <<'EOF'
+#include <setjmp.h>
+#include <unistd.h>
+
+static jmp_buf saved;
+
+int main(void) {
+    volatile int result = 0;
+    if (setjmp(saved) == 0) {
+        pid_t pid = fork();
+        if (pid < 0) return 42;
+        result = pid == 0 ? 37 : 38;
+        longjmp(saved, 1);
+    }
+    return result;
+}
+EOF
 "$sdk/bin/clang" -Oz -mllvm -wasm-enable-sjlj -D_DEFAULT_SOURCE \
-  -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -I"$ashell/wasm-process/include" \
-  "$ashell/tests/process-api/aot-sjlj.c" "$ashell/wasm-process/fork.c" \
+  -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -I"$work/wasm-process/include" \
+  "$work/sjlj.c" "$work/wasm-process/fork.c" \
   -Wl,--export=__stack_pointer -lsetjmp -o "$work/raw.wasm"
 wasm-opt "$work/raw.wasm" --all-features --disable-compact-imports --asyncify \
   --pass-arg=asyncify-imports@ashell_v1.process_fork --translate-to-exnref \

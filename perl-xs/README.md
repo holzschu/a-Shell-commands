@@ -6,7 +6,7 @@ Use a build with [WasmKitCommand #17](https://github.com/holzschu/WasmKitCommand
 
 ## Build on Apple Silicon
 
-Install Xcode command line tools, Homebrew coreutils, WASI SDK 34, Binaryen 133, wasm-tools and Rust 1.96.1 through rustup. Set `WASI_SDK_PATH` to the SDK and `ASHELL_SOURCE` to an a-Shell checkout containing the commit in `rust-pkg/process-overlay-version`. Use a new absolute directory without spaces.
+Install Xcode command line tools, Homebrew coreutils, WASI SDK 34, Binaryen 133, wasm-tools and Rust 1.96.1 through rustup. Set `WASI_SDK_PATH` to the SDK and `ASHELL_SOURCE` to a [pinned upstream a-Shell checkout](../rust-pkg/README.md#set-up-once). Use a new absolute directory without spaces.
 
 ```sh
 out="$HOME/build/perl-xs"

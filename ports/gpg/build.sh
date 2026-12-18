@@ -19,7 +19,8 @@ root=$(mktemp -d "$cache/build.XXXXXXXX")
 echo "Build directory: $root"
 cd "$root"
 mkdir include prefix
-git -C "$ASHELL_SOURCE" archive "$(<"$pkg/process-overlay-version")" wasm-process | tar -xf -
+pin=$(<"$pkg/process-overlay-version")
+git -c tar.umask=0002 -C "$ASHELL_SOURCE" archive "$pin" wasm-process | tar -xf -
 while read -r sha name; do
     if [[ ! -f $cache/$name ]]; then
         curl -fsSL --retry 2 "https://gnupg.org/ftp/gcrypt/${name%-*}/$name" -o "$name"
@@ -107,9 +108,10 @@ cp "$here/include/sys/socket.h" "$sources/ports/gpg/include/sys/"
 cp "$pkg"/{README.md,build.py,build-fork.sh,wasi-env.sh,permissions.c,root.c,process-overlay-version,rust-toolchain-version} "$sources/rust-pkg/"
 cp "$pkg/fork-profile"/{Cargo.toml,Cargo.lock} "$sources/rust-pkg/fork-profile/"
 cp "$pkg/fork-profile/src/main.rs" "$sources/rust-pkg/fork-profile/src/"
-pin=$(<"$pkg/process-overlay-version")
-git -C "$ASHELL_SOURCE" archive "$pin" LICENSE wasm-process | tar -xf - -C "$sources"
-jq -n --arg overlay "$pin" '{source:"GnuPG",version:"2.5.24",sources:"sources/",overlay_commit:$overlay,wasi_sdk:34,binaryen:133}' > "$sources/provenance.json"
+git -c tar.umask=0002 -C "$ASHELL_SOURCE" archive "$pin" LICENSE wasm-process | tar -xf - -C "$sources"
+jq -n --arg overlay "$pin" --arg overlay_url "https://github.com/holzschu/a-shell/tree/$pin/wasm-process" \
+    '{source:"GnuPG",version:"2.5.24",sources:"sources/",overlay_commit:$overlay,overlay_url:$overlay_url,wasi_sdk:34,binaryen:133}' \
+    > "$sources/provenance.json"
 for cmd in gpg-agent gpg; do
     uv run "$pkg/build.py" pack-wasm "$out/$cmd.wasm" --name "$cmd" \
         --source "$out" --provenance "$sources/provenance.json"

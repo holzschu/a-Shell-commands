@@ -30,7 +30,7 @@ exec 3>&1 >"$work/build.log" 2>&1
 trap 'tail -n 80 "$work/build.log" >&3' EXIT
 run=$(mktemp -d "$work/bash.XXXXXXXX")
 # Compile the same tracked bytes that this package ships as corresponding source.
-git -C "$overlay_repo" archive --format=tar "$overlay_commit" LICENSE wasm-process > "$run/ashell-overlay.tar"
+git -c tar.umask=0002 -C "$overlay_repo" archive --format=tar "$overlay_commit" LICENSE wasm-process > "$run/ashell-overlay.tar"
 # shellcheck source=./wasi-env.sh
 ASHELL_SOURCE="$overlay_repo"
 source "$recipe_dir/wasi-env.sh" "$run" || exit
@@ -101,7 +101,7 @@ cp "$recipe_dir/fork-profile/"{Cargo.toml,Cargo.lock} "$sources/fork-profile/"
 cp "$recipe_dir/fork-profile/src/main.rs" "$sources/fork-profile/src/"
 cp "$run/ashell-overlay.tar" "$sources/"
 jq -n --arg version "$version" --arg source_url "$source_url" --arg archive_sha256 "$source_digest" \
-  --arg overlay_commit "$overlay_commit" --arg overlay_url "https://github.com/demrom/a-shell/tree/$overlay_commit/wasm-process" \
+  --arg overlay_commit "$overlay_commit" --arg overlay_url "https://github.com/holzschu/a-shell/tree/$overlay_commit/wasm-process" \
   '{source:"GNU Bash",version:$version,source_url:$source_url,archive_sha256:$archive_sha256,overlay_commit:$overlay_commit,overlay_url:$overlay_url,wasi_sdk:34,binaryen:133,fork_profile:"standard-eh"}' \
   > "$run/provenance.json"
 uv run "$recipe_dir/build.py" pack-wasm "$run/bash.wasm" --name bash \
