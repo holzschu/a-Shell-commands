@@ -118,8 +118,11 @@ pkg install > "$work/locked.log" 2>&1
 grep -Fq 'keep the backup' "$work/locked.log" || { cat "$work/locked.log"; exit 1; }
 cmp "$work/expected-libc" "$lock/old-base/usr/lib/wasm32-wasip1/libc.a"
 test ! -e "$libc"
+grep -Fq 'original PKG_SERVER' "$work/locked.log"
 # After a restart the user can keep the backup and reinstall from the catalog.
 mv "$lock" "$HOME/Library/llvm-22-backup"
+unset PKG_SERVER
+export PKG_SERVER="file://$catalog"
 pkg install
 cmp "$work/expected-libc" "$libc"
 cmp "$work/expected-libc" "$HOME/Library/llvm-22-backup/old-base/usr/lib/wasm32-wasip1/libc.a"

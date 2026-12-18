@@ -42,7 +42,7 @@ work=$library/.llvm-22.lock
 mkdir -p "$library" "$pkg"
 mkdir "$work" || {
 	echo "llvm-22: cannot create $work. If another operation is running, wait for it." >&2
-	echo "After a forced quit, restart Full, keep the backup by moving $work to an unused path, then run pkg install llvm-22." >&2
+	echo "After a forced quit, restart Full, keep the backup by moving $work to an unused path, then restore the original PKG_SERVER and run pkg install llvm-22." >&2
 	exit 1
 }
 # Stage on the same volume. Keep the old paths until every rename succeeds.
