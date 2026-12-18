@@ -64,7 +64,16 @@ echo 'PASS empty directory inside another checkout gets no fetch advice'
 check_no_checkout gitfile "$work/overlay.gitfile"
 echo 'PASS Git pointer file gets no fetch advice'
 
-run_build present "$app" 0
+(
+    # An exported Bash function takes precedence over a compiler found on PATH.
+    # shellcheck disable=SC2329
+    clang() {
+        echo 'Unexpected unqualified clang invocation' >&2
+        return 1
+    }
+    export -f clang
+    run_build present "$app" 0
+)
 module=$(tail -n 1 "$work/present/stdout")
 test -s "$module"
 wasm-tools validate "$module"
