@@ -162,6 +162,13 @@ if $default_catalog; then
     { cat "$work/no-inventory.log"; exit 1; }
   test -f "$libc"
   test "$(cat "$HOME/Library/usr/user-file")" = unrelated
+  # Recover even on versions of pkg that discard the failed receipt.
+  ASHELL_LLVM_STOCK_ONLY=1 pkg install
+  cmp "$catalog/uninstall/llvm-22" "$remove"
+  test -s "$HOME/Library/.llvm-22-files"
+  test -f "$libc"
+  test ! -e "$sdk"
+  mv "$HOME/Library/.llvm-22-files" "$work/repaired-inventory"
   printf '#!/bin/sh\n# Legacy receipt must be replaced, never run.\nexit 1\n' > "$remove"
   pkg update
   cmp "$catalog/uninstall/llvm-22" "$remove"
