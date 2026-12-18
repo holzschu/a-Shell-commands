@@ -20,7 +20,9 @@ case "$1:$2:${*: -1}" in
         exec "$MAKE" "$@"
         ;;
     -C:libgpg-error-*/src:install-data)
-        "$MAKE" -C "$2" libgpg_error_la-spawn-posix.lo
+        "$MAKE" -C "$2" -f Makefile -f - libgpg_error_la-spawn-posix.lo <<'STRICT'
+override CFLAGS += -Werror=implicit-function-declaration
+STRICT
         file -b "$2/libgpg_error_la-spawn-posix.o" | grep -q '^WebAssembly '
         echo 'PASS libgpg-error spawn-posix.c compiled for WASI'
         exit 77
@@ -32,6 +34,9 @@ case "$1:$2:${*: -1}" in
 esac
 EOF
 chmod +x "$work/bin/make"
+
+# Require build.sh to set up its own WASI tools and flags.
+unset ASHELL_WASI_HOST ASHELL_WASI_OVERLAY CC CXX AR RANLIB NM STRIP CPPFLAGS LIBS
 
 status=0
 PATH="$work/bin:$PATH" bash "$repo/ports/gpg/build.sh" "$cache" "$work/catalog" > "$work/build.log" 2>&1 || status=$?
