@@ -107,3 +107,10 @@ jobs:
         run: |
           bash rust-pkg/device-sdk/check-samurai.sh "$RUNNER_TEMP" \
             "$RUNNER_TEMP/fork-sdk/ashell-posix-sdk.tar.gz"
+      - name: Save the checked fork SDK and its pkg catalog
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: llvm-22-fork-catalog
+          if-no-files-found: error
+          path: ${{ runner.temp }}/fork-catalog/
