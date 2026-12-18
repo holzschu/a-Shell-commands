@@ -48,12 +48,13 @@ registered_patch="$recipe_dir/patches/bash-$version-registered-command.patch"
 patch -d "$source" -p1 < "$registered_patch"
 export LC_ALL=C SOURCE_DATE_EPOCH=0
 
-cc=$CC
+cc=("$CC" --target=wasm32-wasip1 --sysroot="$WASI_SDK_PATH/share/wasi-sysroot")
+export CC="${cc[*]}"
 link_flags=("${ashell_wasi_process_ldflags[@]}" "${ashell_wasi_fork_ldflags[@]}")
 objects=()
 for input in "${ashell_wasi_process_sources[@]}" "${ashell_wasi_fork_sources[@]}" "$overlay"/{mktemp,tty}.c; do
   object="$run/$(basename "$input" .c).o"
-  "$cc" "${ashell_wasi_cppflags[@]}" -O2 -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN \
+  "${cc[@]}" "${ashell_wasi_cppflags[@]}" -O2 -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN \
     -DASHELL_WASI_SIGNAL_SAFEPOINTS -c "$input" -o "$object"
   objects+=("$object")
 done
@@ -62,7 +63,7 @@ if ! "$sdk/bin/llvm-nm" --defined-only "$run/libashell-process.a" | grep -E ' T 
   printf '%s\n' 'The pinned overlay must provide directed-signal safepoints.' >&2
   exit 1
 fi
-"$cc" -O2 -std=c17 -Wall -Wextra -Werror -c "$recipe_dir/wasi-main-envp.c" -o "$run/wasi-main-envp.o"
+"${cc[@]}" -O2 -std=c17 -Wall -Wextra -Werror -c "$recipe_dir/wasi-main-envp.c" -o "$run/wasi-main-envp.o"
 
 mkdir "$run/build"
 cd "$run/build"
