@@ -217,7 +217,7 @@ Use `pkg remove phone210-samu` to uninstall it.
 
 ## Full 1305 and Mini results
 
-Full 1304 on an iPhone compiled unmodified Samurai 1.3 with its Makefile and xxHash 0.8.4 with `ASHELL_POSIX_PROFILE=spawn clang -O2 xxhash.c cli/*.c -o xxhsum.wasm`. GNU Make still failed to find the compiler in Full. The xxHash Makefile remains unverified on the phone.
+Full 1304 on an iPhone compiled unmodified Samurai 1.3 with its Makefile and xxHash 0.8.4 with `ASHELL_POSIX_PROFILE=spawn clang -O2 xxhash.c cli/*.c -o xxhsum.wasm`. That build could not find the compiler through GNU Make. A later iPhone build compiled xxHash with its original Makefile as described above.
 
 Full 1305 packaged both commands on the iPhone. The same catalog installed in Full on the phone and Mini on the simulator without rebuilding either app. Both apps ran the generated launchers, passed all four xxhsum checks and ran the two Samurai jobs above. The installed files matched the compiler outputs byte for byte. Samurai opened `/dev/null` directly from the app in this build. Full 1304 had required an extra Worker launcher.
 
@@ -235,3 +235,9 @@ Full 1308 used Dash `9f615bc` to restore the caller's directory. One run stopped
 Full 1310 on the iPhone passed the small Autoconf and BSD Make fixture. LibYAML generated all four Makefiles and `include/config.h`, then exited 1 during dependency tracking. The first command substitution inside a here-document took the output redirect intended for `cat`. The resulting `config.status` lacked the assignment to `MAKE` and tried to run `-f` as a command.
 
 With Dash `adf77ad`, Mini on the simulator ran the original LibYAML here-document that writes `INIT-COMMANDS` with fixed inputs. The output included `MAKE="make"` and matched all 5,453 bytes from desktop Dash. This check covers the shell fragment. A complete LibYAML build on the iPhone is still unverified.
+
+## Installing from a trial catalog
+
+In the simulator, Full installed the SDK with post-link tools from a separate HTTPS catalog using `pkg`. I built the original Samurai 1.3 sources with `ASHELL_POSIX_PROFILE=spawn make` and `ifne` from moreutils 0.70 with `ASHELL_POSIX_PROFILE=fork clang ifne.c -o ifne.wasm` from its source directory.
+
+I used `pack-wasm` in Full and installed both commands through `pkg` in Mini. The installed Wasm files matched the compiler outputs byte for byte. Samurai ran the job above, reported a failing child and recovered on the next run. The Wasm version of `cat` received all 159,754 bytes from `ifne` in both apps.

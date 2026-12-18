@@ -4,9 +4,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/device-sdk.yml'
-      - 'packages/llvm-22'
       - 'ports/full-source/checksums'
-      - 'uninstall/llvm-22'
       - 'rust-pkg/device-sdk/**'
       - 'rust-pkg/process-overlay-version'
       - 'rust-pkg/wasi-env.sh'

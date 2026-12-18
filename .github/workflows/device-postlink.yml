@@ -7,8 +7,6 @@ on:
       - 'rust-pkg/device-postlink/**'
       - 'rust-pkg/device-sdk/**'
       - 'ports/full-source/checksums'
-      - 'packages/llvm-22'
-      - 'uninstall/llvm-22'
       - 'rust-pkg/fork-profile/**'
       - 'rust-pkg/build-fork.sh'
       - 'rust-pkg/process-overlay-version'

@@ -75,13 +75,13 @@ bash rust-pkg/device-sdk/stage-catalog.sh /path/to/verified-output /path/to/loca
 PKG_SERVER=file:///path/to/local-catalog/ pkg install llvm-22
 ```
 
-The catalog includes both package scripts and `sdk/llvm-22`, which pins the SDK archive's SHA-256 and location. Full downloads and verifies the overlay before making installation changes. Full still selects its LLVM sysroot from the existing 0.1 release according to its EH mode. Mini skips installation.
+The staging command takes both package scripts from `rust-pkg/device-sdk/catalog/`. The generated catalog includes the scripts and `sdk/llvm-22`, which pins the SDK archive's SHA-256 and location. Full downloads and verifies the overlay before making installation changes. Full still selects its LLVM sysroot from the existing 0.1 release according to its EH mode. Mini skips installation.
 
 ## Activate or roll back a release
 
 Publish the checked tarball and sidecar alongside each other as assets in the upstream `holzschu/a-Shell-commands` repository. Use a distinct release tag for each SDK generation and keep prior assets available for rollbacks. The Actions artifact is the handoff to the release owner.
 
-Run the same staging command with the actual published HTTPS tarball URL as a third argument. The command checks the published bytes against the checked archive before generating `sdk/llvm-22`. Add that pin to the upstream catalog in the same change that activates the updated installer. The default `pkg install llvm-22` requires this pin. For catalog rollback, restore the previous pin and run `pkg update llvm-22`.
+Run the same staging command with the actual published HTTPS tarball URL as a third argument. The command checks the published bytes against the checked archive before generating `sdk/llvm-22`. Copy `packages/llvm-22`, `uninstall/llvm-22` and `sdk/llvm-22` from the generated catalog to the repository root in one change. Until then the default catalog continues to install the stock sysroot. The updated installer requires this pin. For catalog rollback, restore the previous pin and run `pkg update llvm-22`.
 
 The stock sysroot lives in `~/Library/usr`. The current overlay lives in `~/Library/ashell-posix-sdk`. An update retains its immediate predecessor, and reinstalling identical bytes preserves that predecessor. Run `sh "$HOME/Documents/.pkg/llvm-22" --rollback` to restore the previous overlay once. Run the same script with `--sdk-only` to remove both overlays and keep the stock sysroot. `pkg remove llvm-22` removes both overlays and the base payload recorded at installation.
 
