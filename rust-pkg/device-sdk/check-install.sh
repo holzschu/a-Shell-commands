@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
-# Exercise stock pkg, serving only the GitHub LLVM downloads from local files.
+# Exercise stock pkg with controlled catalog and release downloads.
 set -euo pipefail
 export LC_ALL=C COPYFILE_DISABLE=1
-unset CDPATH ASHELL_POSIX_SDK_URL ASHELL_POSIX_SDK_SHA256
+unset CDPATH ASHELL_POSIX_SDK_URL ASHELL_POSIX_SDK_SHA256 ASHELL_LLVM_STOCK_ONLY
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
+default_catalog=false
+if [[ ${1:-} == --default ]]; then
+  default_catalog=true
+  shift
+fi
 inputs=$(cd "${1:?pass the directory containing both LLVM release archives}" && pwd -P)
 source_sdk=${2:?pass a staged local catalog or a built ashell-posix-sdk.tar.gz}
 work=$(mktemp -d "${TMPDIR:-/tmp}/ashell-device-sdk-install.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/home" APPNAME=a-Shell APPDIR="$work/app" FIXTURE_INPUTS="$inputs"
-export TMPDIR="$work/tmp" REAL_CURL
+catalog=$work/catalog
+asset=ashell-posix-sdk.tar.gz
+export TMPDIR="$work/tmp" REAL_CURL FIXTURE_CATALOG="$catalog"
 REAL_CURL=$(PATH=/usr/bin:/bin type -P curl)
 mkdir -p "$HOME/tmp" "$HOME/Library/usr" "$TMPDIR" "$APPDIR/bin"
 export PATH="$APPDIR/bin:$PATH"
@@ -23,14 +30,22 @@ cat > "$APPDIR/bin/curl" <<'SH'
 set -eu
 for arg do
   case $arg in
+    https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/*)
+      path=${arg#https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/}
+      source=$FIXTURE_CATALOG/${path#/} ;;
     https://github.com/holzschu/a-Shell-commands/releases/download/0.1/llvm-22*.tar.gz)
-      url=$arg ;;
+      source=$FIXTURE_INPUTS/${arg##*/} ;;
+    https://github.com/*/a-Shell-commands/releases/download/*/ashell-posix-sdk.tar.gz)
+      source=$FIXTURE_CATALOG/sdk/ashell-posix-sdk.tar.gz ;;
+    file://*) exec "$REAL_CURL" "$@" ;;
   esac
 done
-if [ -z "${url:-}" ]; then exec "$REAL_CURL" "$@"; fi
-# The package sends the trusted release URL followed by -o and a destination.
+if [ -z "${source:-}" ]; then
+  echo "Unexpected download: $*" >&2
+  exit 1
+fi
 while [ "$#" -gt 0 ] && [ "$1" != -o ]; do shift; done
-cp "$FIXTURE_INPUTS/${url##*/}" "$2"
+if [ "$#" -gt 0 ]; then cp "$source" "$2"; else cat "$source"; fi
 SH
 # These two app registration callbacks have no host counterpart.
 for tool in updateCommands mandocdb; do
@@ -38,9 +53,16 @@ for tool in updateCommands mandocdb; do
 done
 chmod +x "$APPDIR/bin/"{curl,mandocdb,updateCommands}
 
-catalog=$work/catalog
-asset=ashell-posix-sdk.tar.gz
-if [[ -d $source_sdk ]]; then
+if $default_catalog; then
+  archive=$source_sdk
+  mkdir -p "$catalog/"{packages,uninstall,sdk}
+  for file in list packages/llvm-22 uninstall/llvm-22; do
+    cp "$repo/$file" "$catalog/$file"
+  done
+  # A missing production pin must fail through pkg, just as a missing HTTP file would.
+  if [[ -f $repo/sdk/llvm-22 ]]; then cp "$repo/sdk/llvm-22" "$catalog/sdk/"; fi
+  cp "$archive" "$catalog/sdk/$asset"
+elif [[ -d $source_sdk ]]; then
   # The update tests replace files. Keep the original CI artifact intact.
   mkdir -p "$catalog/"{packages,uninstall,sdk}
   for file in list packages/llvm-22 uninstall/llvm-22 sdk/llvm-22 "sdk/$asset"; do
@@ -59,7 +81,16 @@ pin() { printf '%s %s\n' "$(digest "$1")" "sdk/$asset" > "$catalog/sdk/llvm-22";
 # Install with the generated pin. Regenerating it here masked broken catalogs.
 app=${ASHELL_SOURCE:-"$repo/process-overlay"}
 git -C "$app" show "$(cat "$here/../process-overlay-version"):Resources/bin/pkg" > "$APPDIR/bin/pkg"
-export PKG_SERVER="file://$catalog/"
+set_catalog_server() {
+  unset PKG_SERVER
+  if ! $default_catalog; then export PKG_SERVER="file://$catalog$1"; fi
+}
+set_catalog_server /
+if $default_catalog; then
+  sh "$APPDIR/bin/pkg" search > "$work/search"
+  tail -n +2 "$work/search" > "$work/search-list"
+  cmp "$repo/list" "$work/search-list"
+fi
 pkg() { sh "$APPDIR/bin/pkg" "$@" llvm-22; }
 remove=$HOME/Documents/.pkg/llvm-22
 sdk=$HOME/Library/ashell-posix-sdk
@@ -71,6 +102,37 @@ old_clang=$HOME/Library/lib/clang/18
 mkdir -p "$old_target" "$old_clang"
 printf 'another package\n' > "$old_target/foreign.h"
 printf 'another resource\n' > "$old_clang/foreign.txt"
+
+# A stale removal script must never be registered, even on a fresh install.
+mv "$catalog/uninstall/llvm-22" "$work/current-uninstall"
+printf '#!/bin/sh\n# Stale removal script\n' > "$catalog/uninstall/llvm-22"
+pkg install > "$work/stale-uninstall.log" 2>&1
+mv "$work/current-uninstall" "$catalog/uninstall/llvm-22"
+grep -Fq 'SHA-256 mismatch for uninstall/llvm-22' "$work/stale-uninstall.log" ||
+  { cat "$work/stale-uninstall.log"; exit 1; }
+test ! -e "$remove"
+test ! -e "$libc"
+test ! -e "$sdk"
+test "$(cat "$HOME/Library/usr/user-file")" = unrelated
+test "$(cat "$old_target/foreign.h")" = 'another package'
+test "$(cat "$old_clang/foreign.txt")" = 'another resource'
+
+# A missing SDK stops a normal install. The explicit stock-only install
+# succeeds with the same missing download and leaves the overlay absent.
+mv "$catalog/sdk/$asset" "$work/offline-sdk"
+pkg install > "$work/missing-sdk.log" 2>&1
+test ! -e "$libc"
+test ! -e "$remove"
+test ! -e "$sdk"
+ASHELL_LLVM_STOCK_ONLY=1 pkg install > "$work/stock-only.log" 2>&1
+if [[ ! -f $libc || ! -f $remove ]]; then
+  cat "$work/stock-only.log"
+  exit 1
+fi
+test ! -e "$sdk"
+cmp "$catalog/uninstall/llvm-22" "$remove"
+test "$(cat "$HOME/Library/usr/user-file")" = unrelated
+mv "$work/offline-sdk" "$catalog/sdk/$asset"
 
 # Another writer can add a header while LLVM is being unpacked.
 export REAL_TAR
@@ -96,7 +158,7 @@ rm "$APPDIR/bin/tar"
 test "$(cat "$old_target/foreign.h")" = 'another package'
 test "$(cat "$old_clang/foreign.txt")" = 'another resource'
 # pkg accepts either spelling of the catalog root.
-export PKG_SERVER="file://$catalog"
+set_catalog_server ""
 test -f "$remove"
 if [[ $(cat "$HOME/Library/usr/include/other-package.h") != 'concurrent header' ]]; then
   echo "LLVM activation lost an unrelated header written during staging" >&2
@@ -104,7 +166,10 @@ if [[ $(cat "$HOME/Library/usr/include/other-package.h") != 'concurrent header' 
 fi
 test -f "$libc"
 test ! -e "$HOME/Library/usr/share/._libc++"
-test -f "$sdk/include/spawn.h"
+if [[ ! -f $sdk/include/spawn.h ]]; then
+  echo "pkg did not install the SDK" >&2
+  exit 1
+fi
 test -f "$sdk/lib/libashell-fork.a"
 (cd "$sdk" && shasum -a 256 -c SHA256SUMS)
 case ${CCC_OVERRIDE_OPTIONS:-} in
@@ -127,8 +192,7 @@ test ! -e "$libc"
 grep -Fq 'original PKG_SERVER' "$work/locked.log"
 # After a restart the user can keep the backup and reinstall from the catalog.
 mv "$lock" "$HOME/Library/llvm-22-backup"
-unset PKG_SERVER
-export PKG_SERVER="file://$catalog"
+set_catalog_server ""
 pkg install
 cmp "$work/expected-libc" "$libc"
 cmp "$work/expected-libc" "$HOME/Library/llvm-22-backup/old-base/usr/lib/wasm32-wasip1/libc.a"
@@ -195,6 +259,22 @@ fi
 cmp "$work/prior-uninstall" "$remove"
 cmp "$work/next/MANIFEST" "$sdk/MANIFEST"
 cmp "$work/original" "$HOME/Library/.ashell-posix-sdk.previous/MANIFEST"
+
+# Stock-only repair restores LLVM and keeps both SDK generations offline.
+mv "$catalog/sdk/$asset" "$work/offline-sdk"
+mv "$libc" "$work/before-stock-repair"
+ASHELL_LLVM_STOCK_ONLY=1 pkg update > "$work/stock-repair.log" 2>&1
+if [[ ! -f $libc ]]; then
+  cat "$work/stock-repair.log"
+  exit 1
+fi
+cmp "$work/expected-libc" "$libc"
+cmp "$work/next/MANIFEST" "$sdk/MANIFEST"
+cmp "$work/original" "$HOME/Library/.ashell-posix-sdk.previous/MANIFEST"
+(cd "$sdk" && shasum -a 256 -c SHA256SUMS)
+(cd "$HOME/Library/.ashell-posix-sdk.previous" && shasum -a 256 -c SHA256SUMS)
+cmp "$work/prior-uninstall" "$remove"
+mv "$work/offline-sdk" "$catalog/sdk/$asset"
 
 # Fail a replacement after LLVM has installed the new libc. The receipt,
 # both SDK generations, and the previous sysroot must be restored.

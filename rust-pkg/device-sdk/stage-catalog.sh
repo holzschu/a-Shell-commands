@@ -33,8 +33,8 @@ fi
 mkdir "$catalog"
 mkdir "$catalog/"{packages,uninstall,sdk}
 printf 'llvm-22\n' > "$catalog/list"
-cp "$repo/rust-pkg/device-sdk/catalog/packages/llvm-22" "$catalog/packages/"
-cp "$repo/rust-pkg/device-sdk/catalog/uninstall/llvm-22" "$catalog/uninstall/"
+cp "$repo/packages/llvm-22" "$catalog/packages/"
+cp "$repo/uninstall/llvm-22" "$catalog/uninstall/"
 cp "$inputs/$archive" "$catalog/sdk/"
 printf '%s  %s\n' "$expected" "$archive" > "$catalog/sdk/$archive.sha256"
 printf '%s %s\n' "$expected" "$url" > "$catalog/sdk/llvm-22"

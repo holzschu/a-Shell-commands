@@ -6,6 +6,8 @@ on:
       - '.github/workflows/device-postlink.yml'
       - 'rust-pkg/device-postlink/**'
       - 'rust-pkg/device-sdk/**'
+      - 'packages/llvm-22'
+      - 'uninstall/llvm-22'
       - 'ports/full-source/checksums'
       - 'rust-pkg/fork-profile/**'
       - 'rust-pkg/build-fork.sh'

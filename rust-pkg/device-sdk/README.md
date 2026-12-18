@@ -75,13 +75,17 @@ bash rust-pkg/device-sdk/stage-catalog.sh /path/to/verified-output /path/to/loca
 PKG_SERVER=file:///path/to/local-catalog/ pkg install llvm-22
 ```
 
-The staging command takes both package scripts from `rust-pkg/device-sdk/catalog/`. The generated catalog includes the scripts and `sdk/llvm-22`, which pins the SDK archive's SHA-256 and location. Full downloads and verifies the overlay before making installation changes. Full still selects its LLVM sysroot from the existing 0.1 release according to its EH mode. Mini skips installation.
+The staging command uses the root `packages/llvm-22` installer and `uninstall/llvm-22` removal script. The generated catalog includes the scripts and `sdk/llvm-22`, which pins the SDK archive's SHA-256 and location. Full verifies the SDK overlay and checks that the removal script matches the SHA-256 embedded in its installer before activation. When changing the removal script, update the expected removal-script SHA-256 in the installer in the same commit. Full still selects its LLVM sysroot from the existing 0.1 release according to its EH mode. Mini skips installation.
 
 ## Activate or roll back a release
 
-Publish the checked tarball and sidecar alongside each other as assets in the upstream `holzschu/a-Shell-commands` repository. Use a distinct release tag for each SDK generation and keep prior assets available for rollbacks. The Actions artifact is the handoff to the release owner.
+Full installs the checked SDK with `pkg install llvm-22` from the default catalog. For a new SDK generation, publish the checked tarball and sidecar together as release assets. Use a distinct release tag for each SDK generation and keep prior assets available for rollbacks. The Actions artifact is the handoff to the release owner.
 
-Run the same staging command with the actual published HTTPS tarball URL as a third argument. The command checks the published bytes against the checked archive before generating `sdk/llvm-22`. Copy `packages/llvm-22`, `uninstall/llvm-22` and `sdk/llvm-22` from the generated catalog to the repository root in one change. Until then the default catalog continues to install the stock sysroot. The updated installer requires this pin. For catalog rollback, restore the previous pin and run `pkg update llvm-22`.
+Run the same staging command with the actual published HTTPS tarball URL as a third argument. The command checks the published bytes against the checked archive before generating `sdk/llvm-22`. Copy the generated `sdk/llvm-22` to the repository root to activate the SDK generation in the default catalog. Verify with `check-install.sh --default RELEASE_ARCHIVES_DIR PUBLISHED_SDK_ARCHIVE` to run the pinned app's `pkg` against the full catalog with controlled downloads.
+
+If the separate SDK download is unavailable, run `ASHELL_LLVM_STOCK_ONLY=1 pkg install llvm-22` in Full to install or repair the stock sysroot while keeping any installed SDK generations. The package still verifies the LLVM archive and removal script. Run `pkg install llvm-22` again to install the overlay once the SDK is available. A normal installation stops if the SDK download or verification fails.
+
+To revert the first SDK release, run `sh "$HOME/Documents/.pkg/llvm-22" --sdk-only` on Full while its SDK-aware removal receipt is installed. This removes both SDK generations and keeps the sysroot. Then revert the root package scripts and remove the first SDK pin. If you have an earlier SDK release pin, restore that pin and run `pkg update llvm-22` instead.
 
 The stock sysroot lives in `~/Library/usr`. Updates unpack it privately, keep shared directories in place, and roll back the LLVM paths they changed if an extraction or replacement command fails. The current overlay lives in `~/Library/ashell-posix-sdk`. An update retains its immediate predecessor, and reinstalling identical bytes preserves that predecessor. Run `sh "$HOME/Documents/.pkg/llvm-22" --rollback` to restore the previous overlay once. Run the same script with `--sdk-only` to remove both overlays and keep the stock sysroot. `pkg remove llvm-22` removes both overlays and the base payload recorded at installation.
 

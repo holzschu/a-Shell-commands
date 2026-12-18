@@ -6,6 +6,10 @@ on:
       - '.github/workflows/device-sdk.yml'
       - 'ports/full-source/checksums'
       - 'rust-pkg/device-sdk/**'
+      - 'list'
+      - 'packages/llvm-22'
+      - 'sdk/llvm-22'
+      - 'uninstall/llvm-22'
       - 'rust-pkg/process-overlay-version'
       - 'rust-pkg/wasi-env.sh'
       - 'rust-pkg/root.c'
@@ -74,6 +78,16 @@ jobs:
           for eh in true false; do
             CCC_OVERRIDE_OPTIONS="-wasm-use-legacy-eh=$eh" bash rust-pkg/device-sdk/check-install.sh \
               "$RUNNER_TEMP" "$RUNNER_TEMP/catalog"
+          done
+      - name: Check the default catalog for both variants
+        run: |
+          read -r sha url < sdk/llvm-22
+          archive="$RUNNER_TEMP/release-sdk.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 "$url" -o "$archive"
+          echo "$sha  $archive" | sha256sum --check
+          for eh in true false; do
+            CCC_OVERRIDE_OPTIONS="-wasm-use-legacy-eh=$eh" bash rust-pkg/device-sdk/check-install.sh \
+              --default "$RUNNER_TEMP" "$archive"
           done
       - name: Upload the checked SDK archive
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
