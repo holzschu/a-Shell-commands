@@ -40,16 +40,45 @@ previous=$library/.ashell-posix-sdk.previous
 work=$library/.llvm-22.lock
 mkdir -p "$library" "$pkg"
 mkdir "$work" || fail "another llvm-22 operation holds $work"
+# Stage on the same volume. Keep the old paths until every rename succeeds.
+committed=no
+activate() {
+	if [ -e "$2" ]; then
+		mv "$2" "$work/old-$3"
+	else
+		: > "$work/absent-$3"
+	fi
+	mv "$1" "$2"
+}
+restore() {
+	if [ -e "$work/old-$2" ] || [ -f "$work/absent-$2" ]; then
+		if [ -e "$1" ]; then mv "$1" "$work/failed-$2" || return 1; fi
+		if [ -e "$work/old-$2" ]; then mv "$work/old-$2" "$1" || return 1; fi
+	fi
+}
 cleanup() {
-	# Recover the prior active overlay if we could not activate the update.
-	if [ ! -e "$sdk" ] && [ -d "$work/active" ]; then
-		mv "$work/active" "$sdk" || return
+	if [ "$committed" = no ]; then
+		restore "$pkg/llvm-22" receipt || return
+		restore "$library/.llvm-22-files" inventory || return
+		# The outgoing SDK may already have moved to the rollback slot.
+		restore "$previous" previous || return
+		if [ -d "$work/failed-previous" ]; then
+			mv "$work/failed-previous" "$work/old-sdk" || return
+		fi
+		restore "$sdk" sdk || return
+		restore "$library/usr" usr || return
 	fi
 	rm -rf "${work:?}"
 }
 trap cleanup 0
 trap 'exit 1' 1 2 15
 
+for path in "$library/usr" "$library/.llvm-22-files" "$pkg/llvm-22"; do
+	[ ! -L "$path" ] || fail "unexpected symlink $path"
+done
+for file in "$library/.llvm-22-files" "$pkg/llvm-22"; do
+	if [ -e "$file" ]; then [ -f "$file" ] || fail "expected a file at $file"; fi
+done
 for dir in "$sdk" "$previous"; do
 	[ ! -L "$dir" ] || fail "unexpected symlink $dir"
 	if [ -e "$dir" ]; then
@@ -114,23 +143,28 @@ elif [ -e "$work/new/tools" ] || [ -e "$work/new/licenses/postlink" ]; then
 fi
 
 echo "Installing $asset"
-tar -xzf "$work/base.tar.gz" -C "$library"
-mv -f "$work/base.files" "$library/.llvm-22-files"
-# Remove obsolete LLVM-18 paths, as in the original llvm-22 upgrade.
-rm -rf "$library/lib/clang/18"
+mkdir "$work/base"
+# Library/usr is shared. Preserve other packages while extracting into a
+# private tree so an interrupted download or a full disk cannot damage libc.
+if [ -d "$library/usr" ]; then cp -Rp "$library/usr" "$work/base/usr"; fi
+tar -xzf "$work/base.tar.gz" -C "$work/base"
 for dir in include lib share; do
+	[ ! -L "$work/base/usr/$dir" ] || fail "unexpected symlink usr/$dir"
 	for target in wasm32-wasip2 wasm32-wasip1-threads wasm32-wasi-threads; do
-		rm -rf "${library:?}/usr/${dir:?}/${target:?}"
+		rm -rf "${work:?}/base/usr/${dir:?}/${target:?}"
 	done
 done
+activate "$work/base/usr" "$library/usr" usr
 if [ ! -d "$sdk" ] || ! diff -qr "$sdk" "$work/new" >/dev/null; then
 	echo "Installing process SDK in $sdk"
-	if [ -d "$sdk" ]; then mv "$sdk" "$work/active"; fi
-	mv "$work/new" "$sdk"
-	if [ -d "$work/active" ]; then
-		if [ -d "$previous" ]; then mv "$previous" "$work/obsolete"; fi
-		mv "$work/active" "$previous"
-	fi
+	activate "$work/new" "$sdk" sdk
 fi
-mv -f "$work/uninstall" "$pkg/llvm-22"
+activate "$work/base.files" "$library/.llvm-22-files" inventory
+activate "$work/uninstall" "$pkg/llvm-22" receipt
+if [ -d "$work/old-sdk" ]; then
+	activate "$work/old-sdk" "$previous" previous
+fi
+committed=yes
+# Remove the obsolete LLVM-18 path only after the new installation is complete.
+rm -rf "$library/lib/clang/18"
 updateCommands

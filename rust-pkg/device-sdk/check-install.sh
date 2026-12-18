@@ -79,6 +79,33 @@ esac
 member=$(tar -tzf "$inputs/$base" | awk '/usr\/lib\/wasm32-wasip1\/libc.a$/ { print }')
 tar -xOf "$inputs/$base" "$member" > "$work/expected-libc"
 cmp "$work/expected-libc" "$libc"
+
+# Interrupt the external extractor after the first base library is overwritten.
+# An interrupted update must leave the previous sysroot and receipt usable.
+cp "$remove" "$work/saved-receipt"
+cp "$sdk/MANIFEST" "$work/saved-manifest"
+export REAL_TAR
+REAL_TAR=$(PATH=/usr/bin:/bin type -P tar)
+cat > "$APPDIR/bin/tar" <<'SH'
+#!/bin/sh
+set -eu
+case "$1:$2" in
+  -xzf:*/base.tar.gz)
+    "$REAL_TAR" "$@" usr/lib/wasm32-wasip1/libc.a
+    printf 'partial write' > "$4/usr/lib/wasm32-wasip1/libc.a"
+    echo "interrupted base extraction" >&2
+    exit 1 ;;
+esac
+exec "$REAL_TAR" "$@"
+SH
+chmod +x "$APPDIR/bin/tar"
+pkg update > "$work/interrupted.log" 2>&1
+rm "$APPDIR/bin/tar"
+grep -Fq 'interrupted base extraction' "$work/interrupted.log" || { cat "$work/interrupted.log"; exit 1; }
+cmp "$work/expected-libc" "$libc"
+cmp "$work/saved-receipt" "$remove"
+cmp "$work/saved-manifest" "$sdk/MANIFEST"
+test ! -d "$HOME/Library/.llvm-22.lock"
 mkdir -p "$work/mini/tmp"
 HOME="$work/mini" APPNAME="a-Shell mini" pkg install
 test ! -e "$work/mini/Library"
@@ -116,6 +143,33 @@ fi
 cmp "$work/prior-uninstall" "$remove"
 cmp "$work/next/MANIFEST" "$sdk/MANIFEST"
 cmp "$work/original" "$HOME/Library/.ashell-posix-sdk.previous/MANIFEST"
+
+# Fail the final rename after the previous rollback copy has been moved.
+# The receipt and both installed generations must remain usable.
+export REAL_MV
+REAL_MV=$(PATH=/usr/bin:/bin type -P mv)
+cat > "$APPDIR/bin/mv" <<'SH'
+#!/bin/sh
+set -eu
+case "$1:$2" in
+  */old-sdk:*/.ashell-posix-sdk.previous)
+    echo "interrupted rollback rotation" >&2
+    exit 1 ;;
+esac
+exec "$REAL_MV" "$@"
+SH
+chmod +x "$APPDIR/bin/mv"
+cp "$catalog/sdk/$asset" "$work/update.tar.gz"
+cp "$archive" "$catalog/sdk/$asset"
+pin "$archive"
+pkg update > "$work/rotation.log" 2>&1
+rm "$APPDIR/bin/mv"
+grep -Fq 'interrupted rollback rotation' "$work/rotation.log" || { cat "$work/rotation.log"; exit 1; }
+cmp "$work/prior-uninstall" "$remove"
+cmp "$work/next/MANIFEST" "$sdk/MANIFEST"
+cmp "$work/original" "$HOME/Library/.ashell-posix-sdk.previous/MANIFEST"
+cp "$work/update.tar.gz" "$catalog/sdk/$asset"
+pin "$work/update.tar.gz"
 sh "$remove" --rollback
 cmp "$work/original" "$sdk/MANIFEST"
 (cd "$sdk" && shasum -a 256 -c SHA256SUMS)
