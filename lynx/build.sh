@@ -17,6 +17,7 @@ fi
 # shellcheck source=../rust-pkg/wasi-env.sh
 (source "$here/../rust-pkg/wasi-env.sh" "$P")
 export PATH="$SDK/bin:$PATH"
+# ncurses_tools=$(brew --prefix ncurses)/bin
 ncurses_tools=$(brew --prefix ncurses)/bin
 if [[ ! -x "$ncurses_tools/tic" || ! -x "$ncurses_tools/infocmp" ]]; then
     echo 'Install Homebrew ncurses for the host tic and infocmp tools.' >&2
