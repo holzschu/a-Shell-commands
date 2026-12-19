@@ -76,7 +76,7 @@ log=$out/host.log
     set -x
     sh Configure -des -Ud_pipe2 -Ud_dup3 -Dprefix="$build/native-install" -Dman1dir=none -Dman3dir=none
     make -j2
-    make -j1 install
+    make install
 ) > "$log" 2>&1
 sha256sum "$build/native/miniperl" > "$build/.native.stamp"
 
@@ -140,6 +140,6 @@ phase='packaging'
 for name in perl-xs addons; do
     files=(perl-xs.wasm lib fork.pl exec.pl licenses)
     if [[ $name == addons ]]; then files=(addons); fi
-    COPYFILE_DISABLE=1 tar -czf "$out/$name.tar.gz" -C "$out" "${files[@]}"
+    COPYFILE_DISABLE=1 tar --format=ustar -czf "$out/$name.tar.gz" -C "$out" "${files[@]}"
 done
 shasum -a 256 "$out/perl-xs.wasm" "$out/addons/auto/Text/CSV_XS/CSV_XS.wasm" "$out/addons/auto/Cpanel/JSON/XS/XS.wasm"

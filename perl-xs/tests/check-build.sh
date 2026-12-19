@@ -35,4 +35,8 @@ wasm-tools validate "$work/out/perl-xs.wasm"
 for module in Text/CSV_XS/CSV_XS Cpanel/JSON/XS/XS; do
     wasm-tools validate --features=legacy-exceptions "$work/out/addons/auto/$module.wasm"
 done
+# a-Shell's tar warns about extended headers macOS writes by default.
+for archive in perl-xs addons; do
+    LC_ALL=C /usr/bin/tar -tvvf "$work/out/$archive.tar.gz" 2>&1 | grep -F 'POSIX ustar format'
+done
 echo 'Perl and both XS modules build with exported WASI flags and a local SDK'
