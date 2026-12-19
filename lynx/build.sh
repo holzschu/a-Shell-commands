@@ -40,16 +40,18 @@ cd "$P/lynx"
 cp "$here/compat/offline.c" .
 patch -p1 < "$here/https.patch"
 patch -p1 < "$here/commands.patch"
-# env CC="$SDK/bin/clang" AR="$SDK/bin/llvm-ar" RANLIB="$SDK/bin/llvm-ranlib" CFLAGS="-O1 -std=gnu17 -Wno-error=implicit-function-declaration -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_PROCESS_CLOCKS --target=wasm32-wasip1 -isysroot $WASI_SDK_PATH/share/wasi-sysroot" CPPFLAGS="-I$P/compat -I$P/nc/include --target=wasm32-wasip1 -isysroot $WASI_SDK_PATH/share/wasi-sysroot" LDFLAGS="-L$P/nc/lib" LIBS="-lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-process-clocks" ./configure --host=wasm32-unknown-wasip1 --build=aarch64-apple-darwin --with-build-cc=/usr/bin/cc --disable-nls --disable-ftp --disable-dired --disable-externs --disable-finger --disable-gopher --disable-news --disable-telnet --without-ssl --without-zlib --without-bzlib --without-brotli --without-zstd --without-idn --without-libiconv-prefix --with-screen=ncurses --with-curses-dir="$P/nc" --disable-color-style
-env CC="$SDK/bin/clang" AR="$SDK/bin/llvm-ar" RANLIB="$SDK/bin/llvm-ranlib" CFLAGS="-O1 -std=gnu17 -Wno-error=implicit-function-declaration -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_PROCESS_CLOCKS" CPPFLAGS="-I$P/compat -I$P/nc/include" LDFLAGS="-L$P/nc/lib" LIBS="-lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-process-clocks" ./configure --host=wasm32-unknown-wasi --build=aarch64-apple-darwin --with-build-cc=/usr/bin/cc --disable-nls --disable-ftp --disable-dired --disable-externs --disable-finger --disable-gopher --disable-news --disable-telnet --without-ssl --without-zlib --without-bzlib --without-brotli --without-zstd --without-idn --without-libiconv-prefix --with-screen=ncurses --with-curses-dir="$P/nc" --disable-color-style
-"$SDK/bin/clang" -std=gnu17 -I"$P/compat" -Oz -c offline.c -o offline.o
+env CC="$SDK/bin/clang" AR="$SDK/bin/llvm-ar" RANLIB="$SDK/bin/llvm-ranlib" CFLAGS="-O1 -std=gnu17 -Wno-error=implicit-function-declaration -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_PROCESS_CLOCKS --target=wasm32-wasip1 -isysroot $WASI_SDK_PATH/share/wasi-sysroot" CPPFLAGS="-I$P/compat -I$P/nc/include --target=wasm32-wasip1 -isysroot $WASI_SDK_PATH/share/wasi-sysroot" LDFLAGS="-L$P/nc/lib" LIBS="-lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-process-clocks" ./configure --host=wasm32-unknown-wasip1 --build=aarch64-apple-darwin --with-build-cc=/usr/bin/cc --disable-nls --disable-ftp --disable-dired --disable-externs --disable-finger --disable-gopher --disable-news --disable-telnet --without-ssl --without-zlib --without-bzlib --without-brotli --without-zstd --without-idn --without-libiconv-prefix --with-screen=ncurses --with-curses-dir="$P/nc" --disable-color-style
+"$SDK/bin/clang" -std=gnu17 -I"$P/compat" --target=wasm32-wasip1 -isysroot $WASI_SDK_PATH/share/wasi-sysroot -Oz -c offline.c -o offline.o
 # Leave the final link and Asyncify pass to the shared package builder.
 sed -i '' 's/^all: lynx[$]x$/all: $(OBJS)/' src/makefile
 make -j2
+echo "After make"
 bash "$here/../rust-pkg/build-fork.sh" "$P/lynx.wasm" src/*.o \
     WWW/Library/Implementation/libwww.a "$P/nc/lib/libncurses.a" offline.o \
     "$overlay/tty.c" "$here/fetch.c"
+echo "After bash"
 wasm-tools validate "$P/lynx.wasm"
+echo "After validate"
 )
 wasm-tools print "$P/lynx.wasm" | grep '(import ' > "$P/imports"
 grep -F '"ashell_v1" "process_fork"' "$P/imports"
