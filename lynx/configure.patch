@@ -1,0 +1,25 @@
+--- a/configure
++++ b/configure
+@@ -32648,4 +32648,16 @@
+   echo $ECHO_N "(cached) $ECHO_C" >&6
+ else
++  # The generic zero-argument probe has the wrong WebAssembly signature.
++  if test "$ac_func" = putenv; then
++    cat >"conftest.$ac_ext" <<'_ACEOF'
++#include "confdefs.h"
++#include <stdlib.h>
++int main(void)
++{
++  char value[] = "LYNX_CONFIGURE=1";
++  return putenv(value);
++}
++_ACEOF
++  else
+   cat >"conftest.$ac_ext" <<_ACEOF
+ #line 32651 "configure"
+@@ -32679,4 +32691,5 @@
+ }
+ _ACEOF
++  fi
+ rm -f "conftest.$ac_objext" "conftest$ac_exeext"
+ if { (eval echo "$as_me:32682: \"$ac_link\"") >&5
