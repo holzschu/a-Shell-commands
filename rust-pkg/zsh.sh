@@ -61,7 +61,7 @@ export ASHELL_SOURCE
 ASHELL_SOURCE=$(git -C "$overlay" rev-parse --show-toplevel)
 source "$recipe/wasi-env.sh" "$work" || exit
 overlay_source=$ASHELL_WASI_OVERLAY
-cc=("$CC" --target=wasm32-unknown-wasip1)
+cc=("$CC" --target=wasm32-wasip1 --sysroot="$WASI_SDK_PATH/share/wasi-sysroot")
 flags=("${ashell_wasi_cppflags[@]}")
 objects=()
 for input in "${ashell_wasi_process_sources[@]}" "${ashell_wasi_fork_sources[@]}" "$overlay_source"/{mktemp,tty,open-null}.c; do
