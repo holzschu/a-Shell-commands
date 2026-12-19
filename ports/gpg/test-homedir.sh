@@ -20,12 +20,16 @@ if "$runner" "$image" --batch --no-autostart --list-keys > stdout 2> stderr; the
     echo "Unexpected success with an inaccessible home" >&2
     exit 1
 fi
-grep -Fq 'GNUPGHOME=/.gnupg' stderr || { tail -n 20 stderr >&2; exit 1; }
 grep -Fq "can't create directory '/host-only/.gnupg'" stderr
 [[ ! -e cwd/.gnupg ]]
-GNUPGHOME=/.gnupg "$runner" "$image" --batch --no-autostart --list-keys > stdout 2> stderr
-[[ -d cwd/.gnupg && -f cwd/.gnupg/trustdb.gpg ]]
-printf 'PASS explicit first run in the guest root\n'
+mkdir -p cwd/home/Documents
+export HOME=/home
+"$runner" "$image" --batch --no-autostart --list-keys > stdout 2> stderr
+[[ -f cwd/home/.gnupg/pubring.kbx && -f cwd/home/.gnupg/trustdb.gpg ]]
+GNUPGHOME="$HOME/Documents/.gnupg" "$runner" "$image" --batch --no-autostart --list-keys > stdout 2> stderr
+[[ -f cwd/home/Documents/.gnupg/pubring.kbx && -f cwd/home/Documents/.gnupg/trustdb.gpg ]]
+[[ ! -e cwd/.gnupg ]]
+printf 'PASS default and explicit homes under the guest root\n'
 
 check_home() {
     local home=$1 mode=$2 expected=$3

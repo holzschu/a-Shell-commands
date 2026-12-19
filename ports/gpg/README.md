@@ -27,13 +27,14 @@ The shared installer verifies each image by digest and installs it under `$HOME/
 
 ## First run in a-Shell
 
-WasmKit exposes the launch directory as `/`. The iOS path in `$HOME` may be outside that directory. Use a new private local directory you control. Keep `HOME` unchanged so the client can locate the installed agent.
+GnuPG uses `$HOME/.gnupg` by default. To try the command with a separate empty keyring, create a private directory and set `GNUPGHOME` for one run. Leave `HOME` unchanged so the client can locate the installed agent.
 
 ```sh
-mkdir -m 700 gpg-test && cd gpg-test && GNUPGHOME=/.gnupg gpg --batch --no-autostart --list-keys
+mkdir -m 700 "$HOME/Documents/gpg-test" &&
+    GNUPGHOME="$HOME/Documents/gpg-test" gpg --batch --no-autostart --list-keys
 ```
 
-This creates an empty keyring in `gpg-test/.gnupg`. For a standalone module, replace `gpg` with `wasmkit /path/to/gpg.wasm`. Repeat the assignment for each command in that same directory. Do not export it in your shell profile. Changing directories would select a different keyring and could load someone else's configuration. For an existing directory inside the guest, use `--homedir` with its guest path.
+For a standalone module, replace `gpg` with `wasmkit /path/to/gpg.wasm`. If an existing parent directory gives "No such file or directory", check whether the app resolves absolute paths outside the launch directory for indexed commands. Pointing GnuPG at a directory relative to the current working directory could load someone else's configuration.
 
 Use an isolated keyring and loopback pinentry. No GUI pinentry, dirmngr, keyserver, smartcard, daemon or compressed packet support is included. The agent uses `ashell_v1.process_chmod_at` to restrict its private key directory. This needs a host with confined permission changes and iOS 26 or newer. The a-Shell recipe enforces owner-only mode `0700` on existing `private-keys-v1.d` directories. The test starts that directory at `0755` and checks for `0700` from outside the guest. It also checks a separate empty GnuPG home with `gpg --list-keys --no-autostart`. Mode `0700` produces no unsafe-permissions or ownership warning. Mode `0755` produces an unsafe-permissions warning while ownership remains valid. The current build cannot lock key material in memory. Keep real keys out of test runs.
 
