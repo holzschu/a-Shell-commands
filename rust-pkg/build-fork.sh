@@ -20,7 +20,11 @@ fi
 here=$(cd "$(dirname "$0")" && pwd)
 opt=${WASM_OPT:-wasm-opt}
 if ! "$spawn_only"; then
-  "$opt" --version | grep -Eq '^wasm-opt version 133([[:space:]]|$)'
+  version=$("$opt" --version)
+  if ! grep -Eq '^wasm-opt version 133([[:space:]]|$)' <<<"$version"; then
+    printf 'Expected wasm-opt version 133, got "%s" from %s. Set WASM_OPT to the Binaryen 133 wasm-opt executable.\n' "$version" "$opt" >&2
+    exit 1
+  fi
 fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/ashell-fork.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT

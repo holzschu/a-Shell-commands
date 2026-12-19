@@ -70,7 +70,8 @@ mkdir "$out/objects"
 # Perl's libc pulls in dup3 and its dup/dup2 stubs. Redirect those two calls to the overlay.
 (
     cd "$out/objects"
-    "$sdk/bin/clang" -O2 -I"$overlay/include" -D_DEFAULT_SOURCE \
+    "$sdk/bin/clang" --target=wasm32-wasip1 --sysroot="$sdk/share/wasi-sysroot" \
+        -O2 -I"$overlay/include" -D_DEFAULT_SOURCE \
         -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_MMAN \
         -D_WASI_EMULATED_PROCESS_CLOCKS -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN \
         -Ddup=__wrap_dup -Ddup2=__wrap_dup2 -c "$overlay"/{process,fork,cwd,fd-flags}.c
