@@ -12,11 +12,24 @@ root=$(mktemp -d "${TMPDIR:-/tmp}/gpg-homedir.XXXXXXXX")
 [[ $root == /* ]]
 trap 'cd /; rm -rf "${root:?}"' EXIT
 cd "$root"
-mkdir unsafe rings rings/bad
+# The worker test Runner opens cwd as the guest root.
+mkdir -p cwd/unsafe cwd/rings/bad
+unset GNUPGHOME
+export HOME=/host-only
+if "$runner" "$image" --batch --no-autostart --list-keys > stdout 2> stderr; then
+    echo "Unexpected success with an inaccessible home" >&2
+    exit 1
+fi
+grep -Fq 'GNUPGHOME=/.gnupg' stderr || { tail -n 20 stderr >&2; exit 1; }
+grep -Fq "can't create directory '/host-only/.gnupg'" stderr
+[[ ! -e cwd/.gnupg ]]
+GNUPGHOME=/.gnupg "$runner" "$image" --batch --no-autostart --list-keys > stdout 2> stderr
+[[ -d cwd/.gnupg && -f cwd/.gnupg/trustdb.gpg ]]
+printf 'PASS explicit first run in the guest root\n'
 
 check_home() {
     local home=$1 mode=$2 expected=$3
-    chmod "$mode" ".$home"
+    chmod "$mode" "cwd$home"
     if ! "$runner" "$image" --homedir "$home" --no-options --batch --no-autostart --list-keys > stdout 2> stderr; then
         tail -n 20 stderr >&2
         return 1

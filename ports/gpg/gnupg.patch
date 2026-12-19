@@ -104,3 +104,22 @@
          log_error (_("can't set permissions of '%s': %s\n"),
                     fname, strerror (errno));
      }
+--- a/common/homedir.c
++++ b/common/homedir.c
+@@ -1144,8 +1144,14 @@
+       )
+     {
+       if (gnupg_mkdir (fname, "-rwx"))
+-        log_fatal ( _("can't create directory '%s': %s\n"),
+-                    fname, strerror(errno) );
++        {
++          int err = errno;
++          if (err == ENOENT && is_gnupg_default_homedir (fname))
++            log_info ("a-Shell: run from a private writable directory with "
++                      "GNUPGHOME=/.gnupg to use its .gnupg directory\n");
++          log_fatal ( _("can't create directory '%s': %s\n"),
++                      fname, strerror (err));
++        }
+       else
+         {
+           if (!quiet )

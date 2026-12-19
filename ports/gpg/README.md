@@ -25,11 +25,21 @@ gpg --version
 
 The shared installer verifies each image by digest and installs it under `$HOME/Documents/bin` with the WasmKit suffix `.wasm3`. The client starts the installed helper with `--server` through fork and exec. It exchanges Assuan messages over pipes and closes the session on exit. The helper is single-threaded. It does not listen on a socket. The client never searches the current directory or PATH for the agent. A caller can still specify a path with `--agent-program`.
 
+## First run in a-Shell
+
+WasmKit exposes the launch directory as `/`. The iOS path in `$HOME` may be outside that directory. Use a new private local directory you control. Keep `HOME` unchanged so the client can locate the installed agent.
+
+```sh
+mkdir -m 700 gpg-test && cd gpg-test && GNUPGHOME=/.gnupg gpg --batch --no-autostart --list-keys
+```
+
+This creates an empty keyring in `gpg-test/.gnupg`. For a standalone module, replace `gpg` with `wasmkit /path/to/gpg.wasm`. Repeat the assignment for each command in that same directory. Do not export it in your shell profile. Changing directories would select a different keyring and could load someone else's configuration. For an existing directory inside the guest, use `--homedir` with its guest path.
+
 Use an isolated keyring and loopback pinentry. No GUI pinentry, dirmngr, keyserver, smartcard, daemon or compressed packet support is included. The agent uses `ashell_v1.process_chmod_at` to restrict its private key directory. This needs a host with confined permission changes and iOS 26 or newer. The a-Shell recipe enforces owner-only mode `0700` on existing `private-keys-v1.d` directories. The test starts that directory at `0755` and checks for `0700` from outside the guest. It also checks a separate empty GnuPG home with `gpg --list-keys --no-autostart`. Mode `0700` produces no unsafe-permissions or ownership warning. Mode `0755` produces an unsafe-permissions warning while ownership remains valid. The current build cannot lock key material in memory. Keep real keys out of test runs.
 
 Run `bash ports/gpg/test.sh "$HOME/Documents/bin/gpg"` from a writable directory with Bash, OpenSSL and Perl available. The test uses disposable keyrings and exercises key generation, transfer, signing, tamper detection, encryption, decryption and passphrase handling. Remove the commands with `pkg remove gpg` and `pkg remove gpg-agent`. Keyrings are outside the packages.
 
-For a key-free check on the macOS WasmKitCommand test host, run the focused test with the headless Runner that maps its working directory to the guest root.
+For a key-free check on the macOS WasmKitCommand test host, run the focused test with the headless Runner that maps the `cwd` subdirectory to the guest root.
 
 ```sh
 bash ports/gpg/test-homedir.sh /absolute/path/to/Runner /absolute/path/to/gpg.wasm
