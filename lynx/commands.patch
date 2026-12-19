@@ -10,3 +10,70 @@
 +    errno = ENOSYS;
 +    code = -1;
      saved_errno = errno;
+--- a/src/LYMain.c
++++ b/src/LYMain.c
+@@ -1248,7 +1248,12 @@
+ 
+     StrAllocCopy(LYTransferName, "KiB");
+     StrAllocCopy(helpfile, HELPFILE);
++#ifdef __wasi__
++    /* a-Shell exposes the invocation folder as the guest root. */
++    StrAllocCopy(startfile, "file://localhost/");
++#else
+     StrAllocCopy(startfile, STARTFILE);
++#endif
+     LYEscapeStartfile(&startfile);
+     StrAllocCopy(indexfile, DEFAULT_INDEX_FILE);
+     StrAllocCopy(global_type_map, GLOBAL_MAILCAP);
+@@ -1345,6 +1350,17 @@
+     LYAddPathSep(&lynx_temp_space);
+     StrAllocCopy(lynx_temp_space, HTSYS_name(lynx_temp_space));
+ #endif /* VMS */
++
++#ifdef __wasi__
++    /* The inherited TMPDIR may refer to a directory outside the guest. */
++    if (LYGetEnv("LYNX_TEMP_SPACE") == NULL) {
++        int rc = HTStat(lynx_temp_space, &dir_info);
++
++        if (rc < 0 ? (errno == ENOENT || errno == ENOTDIR)
++                   : !S_ISDIR(dir_info.st_mode))
++            StrAllocCopy(lynx_temp_space, "./");
++    }
++#endif
+ 
+     if ((HTStat(lynx_temp_space, &dir_info) < 0
+ #if defined(MULTI_USER_UNIX)
+@@ -1537,8 +1553,10 @@
+      * If we still don't have a configuration file, use the userdefs.h
+      * definition.
+      */
++#ifndef __wasi__
+     if (isEmpty(lynx_cfg_file))
+ 	StrAllocCopy(lynx_cfg_file, LYNX_CFG_FILE);
++#endif
+ 
+ #ifndef _WINDOWS		/* avoid the whole ~ thing for now */
+     LYTildeExpand(&lynx_cfg_file, FALSE);
+@@ -1547,7 +1565,8 @@
+     /*
+      * If the configuration file is not available, inform the user and exit.
+      */
+-    if (!LYCanReadFile(lynx_cfg_file)) {
++    /* The WASI package uses compiled defaults unless a cfg was requested. */
++    if (!isEmpty(lynx_cfg_file) && !LYCanReadFile(lynx_cfg_file)) {
+ 	fprintf(stderr,
+ 		LY_MSG("\nConfiguration file \"%s\" is not available.\n\n"),
+ 		lynx_cfg_file);
+--- a/src/LYReadCFG.c
++++ b/src/LYReadCFG.c
+@@ -2495,7 +2495,9 @@
+ 	fprintf(fp0, "<pre>\n");
+ 
+ #ifndef NO_CONFIG_INFO
+-	if (!no_lynxcfg_xinfo) {
++	if (isEmpty(lynx_cfg_file)) {
++	    fprintf(fp0, "<em>%s</em>\n", gettext("Using compiled defaults."));
++	} else if (!no_lynxcfg_xinfo) {
+ #if defined(HAVE_CONFIG_H) || defined(VMS)
+ 	    if (strcmp(lynx_cfg_file, LYNX_CFG_FILE)) {
+ 		fprintf(fp0, "<em>%s\n%s",
