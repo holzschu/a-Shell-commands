@@ -48,7 +48,9 @@ cd "$P/lynx"
 cp "$here/compat/offline.c" .
 patch -p1 < "$here/https.patch"
 patch -p1 < "$here/commands.patch"
-env CC="${cc[*]}" AR="$SDK/bin/llvm-ar" RANLIB="$SDK/bin/llvm-ranlib" CFLAGS="-O1 -std=gnu17 -Wno-error=implicit-function-declaration -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_PROCESS_CLOCKS" CPPFLAGS="-I$P/compat -I$P/nc/include" LDFLAGS="-L$P/nc/lib" LIBS="-lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-process-clocks" ./configure --host=wasm32-unknown-wasi --build=aarch64-apple-darwin --with-build-cc=/usr/bin/cc --disable-nls --disable-ftp --disable-dired --disable-externs --disable-finger --disable-gopher --disable-news --disable-telnet --without-ssl --without-zlib --without-bzlib --without-brotli --without-zstd --without-idn --without-libiconv-prefix --with-screen=ncursesw --with-curses-dir="$P/nc" --disable-color-style
+patch -p1 < "$here/configure.patch"
+# The private ncurses prefix already supplies the target headers and library.
+env NCURSES_CONFIG=none CC="${cc[*]}" AR="$SDK/bin/llvm-ar" RANLIB="$SDK/bin/llvm-ranlib" CFLAGS="-O1 -std=gnu17 -Wno-error=implicit-function-declaration -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_PROCESS_CLOCKS" CPPFLAGS="-I$P/compat -I$P/nc/include" LDFLAGS="-L$P/nc/lib" LIBS="-lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-process-clocks" ./configure --host=wasm32-unknown-wasi --build=aarch64-apple-darwin --with-build-cc=/usr/bin/cc --disable-nls --disable-ftp --disable-dired --disable-externs --disable-finger --disable-gopher --disable-news --disable-telnet --without-ssl --without-zlib --without-bzlib --without-brotli --without-zstd --without-idn --without-libiconv-prefix --without-pkg-config --with-screen=ncursesw --with-curses-dir="$P/nc" --disable-color-style
 "${cc[@]}" -std=gnu17 -I"$P/compat" -Oz -c offline.c -o offline.o
 # Leave the final link and Asyncify pass to the shared package builder.
 sed -i '' 's/^all: lynx[$]x$/all: $(OBJS)/' src/makefile

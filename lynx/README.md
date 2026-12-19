@@ -20,7 +20,11 @@ The build verifies both archives before extraction and prints the path to `lynx.
 
 Run `bash lynx/check-build.sh "$work" "$work/overlay-check"` with the same archives, tools, SDK and upstream checkout. The check exercises invalid overlay paths and a checkout missing the pin, then builds Lynx and validates the finished Wasm module.
 
+Run `bash lynx/check-configure.sh "$work" "$build/nc" "$work/configure-check"` with the same SDK and checkout, a prebuilt WASI ncurses prefix from a prior Lynx build, and `pkg-config` on PATH. The check tests configure with host ncurses metadata and with strict WASI linker diagnostics, then compiles only `HTAAProt.o`.
+
 On macOS, run `bash lynx/check-startup.sh "$runner" "$module" "$work/startup-check"` with absolute paths to the WasmKit test runner and built module. Use the [WasmKitCommand test host](https://github.com/holzschu/WasmKitCommand/tree/a1c0c84/tests) with a runner that maps `cwd/` to the guest root, forwards the command environment and returns the guest exit status. Use a debug build with guest file tracing enabled to check where Lynx creates its temporary pages. The test uses `expect` for the interactive run.
+
+In a-Shell with [absolute path support](https://github.com/holzschu/a-shell/pull/1305), run `dash lynx/check-cwd.sh new-directory wasmkit "$PWD/lynx.wasm"` from the checkout with the module at its root. The test checks the default listing and an explicit file from a fresh directory.
 
 ## Run
 
