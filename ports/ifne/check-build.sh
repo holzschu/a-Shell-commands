@@ -33,3 +33,36 @@ wasm-tools print "$work/out/ifne.wasm" > "$work/ifne.wat"
 grep -Fq '(import "ashell_v1" "process_spawn_at"' "$work/ifne.wat"
 grep -Fq '(import "ashell_v1" "process_wait"' "$work/ifne.wat"
 echo 'ifne builds with the selected SDK sysroot and Preview 1 target'
+
+# A readerless stdout is a real write failure in inverse mode. Create the
+# pipe before exec so this check does not depend on scheduling or pipe size.
+cc "$work/out/moreutils-0.70/ifne.c" -o "$work/ifne"
+LC_ALL=C python3 - "$work/ifne" <<'PY'
+import os
+import select
+import subprocess
+import sys
+
+reader, writer = os.pipe()
+os.close(reader)
+with os.fdopen(writer, "wb") as stream:
+    result = subprocess.run([sys.argv[1], "-n", "true"], input=b"x", stdout=stream,
+                            stderr=subprocess.PIPE, restore_signals=False)
+if result.returncode != 1 or b"Broken pipe" not in result.stderr:
+    sys.exit(f"unexpected inverse-mode result: {result!r}")
+
+# The first byte starts the child. Wait for it to close stdin before
+# sending the second byte so even a large pipe must report EPIPE.
+with subprocess.Popen([sys.argv[1], "sh", "-c", "exec 0<&-; echo ready; exit 23"],
+                      stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                      stderr=subprocess.PIPE) as child:
+    child.stdin.write(b"x")
+    child.stdin.flush()
+    if not select.select([child.stdout], [], [], 10)[0] or child.stdout.readline() != b"ready\n":
+        child.kill()
+        sys.exit("child did not close stdin")
+    _, error = child.communicate(b"y", timeout=10)
+    if child.returncode != 23 or error:
+        sys.exit(f"closed child stdin: {child.returncode}, {error!r}")
+PY
+echo 'ifne distinguishes closed stdout from closed child stdin'
