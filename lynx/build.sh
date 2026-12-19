@@ -29,7 +29,6 @@ sed '/^__attribute__((const))$/d' "$SDK/share/wasi-sysroot/include/wasm32-wasip2
 echo 'extern int h_errno;' >> "$P/compat/netdb.h"
 (
 cd "$P/curses"
-# export CC="$SDK/bin/clang" CPP="$SDK/bin/clang -E" AR="$SDK/bin/llvm-ar" NM="$SDK/bin/llvm-nm" RANLIB="$SDK/bin/llvm-ranlib" CFLAGS="-O1 -std=gnu17 -Wno-error=implicit-function-declaration -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_PROCESS_CLOCKS " LIBS="-lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-process-clocks"; export CPPFLAGS="-I$P/compat --target=wasm32-wasip1 -isysroot $WASI_SDK_PATH/share/wasi-sysroot"; export CFLAGS="$CFLAGS -D_DEFAULT_SOURCE"; export cf_cv_have_tcgetattr=yes cf_cv_sig_atomic_t=int
 ./configure --host=wasm32-unknown-wasip1 --build=aarch64-apple-darwin --prefix="$P/nc" --with-build-cc=/usr/bin/cc --without-shared --with-normal --without-debug --without-cxx --without-cxx-binding --without-ada --without-progs --without-tests --without-manpages --disable-mixed-case --disable-db-install --disable-widec --enable-overwrite --without-pthread --without-dlsym --without-termlib --disable-stripping
 export CC="${cc[*]}" AR="$SDK/bin/llvm-ar" NM="$SDK/bin/llvm-nm" RANLIB="$SDK/bin/llvm-ranlib" CFLAGS="-O1 -std=gnu17 -Wno-error=implicit-function-declaration -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_PROCESS_CLOCKS" LIBS="-lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-process-clocks"; export CPPFLAGS="-I$P/compat"; export CFLAGS="$CFLAGS -D_DEFAULT_SOURCE"; export cf_cv_have_tcgetattr=yes cf_cv_sig_atomic_t=int
 ./configure --host=wasm32-unknown-wasi --build=aarch64-apple-darwin --prefix="$P/nc" --with-build-cc=/usr/bin/cc --without-shared --with-normal --without-debug --without-cxx --without-cxx-binding --without-ada --without-progs --without-tests --without-manpages --disable-mixed-case --disable-db-install --disable-widec --enable-overwrite --without-pthread --without-dlsym --without-termlib --disable-stripping
@@ -43,7 +42,6 @@ cd "$P/lynx"
 cp "$here/compat/offline.c" .
 patch -p1 < "$here/https.patch"
 patch -p1 < "$here/commands.patch"
-# env CC="$SDK/bin/clang" AR="$SDK/bin/llvm-ar" RANLIB="$SDK/bin/llvm-ranlib" CFLAGS="-O1 -std=gnu17 -Wno-error=implicit-function-declaration -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_PROCESS_CLOCKS --target=wasm32-wasip1 -isysroot $WASI_SDK_PATH/share/wasi-sysroot" CPPFLAGS="-I$P/compat -I$P/nc/include --target=wasm32-wasip1 -isysroot $WASI_SDK_PATH/share/wasi-sysroot" LDFLAGS="-L$P/nc/lib" LIBS="-lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-process-clocks" ./configure --host=wasm32-unknown-wasip1 --build=aarch64-apple-darwin --with-build-cc=/usr/bin/cc --disable-nls --disable-ftp --disable-dired --disable-externs --disable-finger --disable-gopher --disable-news --disable-telnet --without-ssl --without-zlib --without-bzlib --without-brotli --without-zstd --without-idn --without-libiconv-prefix --with-screen=ncurses --with-curses-dir="$P/nc" --disable-color-style
 "$SDK/bin/clang" -std=gnu17 -I"$P/compat" --target=wasm32-wasip1 -isysroot $WASI_SDK_PATH/share/wasi-sysroot -Oz -c offline.c -o offline.o
 env CC="${cc[*]}" AR="$SDK/bin/llvm-ar" RANLIB="$SDK/bin/llvm-ranlib" CFLAGS="-O1 -std=gnu17 -Wno-error=implicit-function-declaration -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_PROCESS_CLOCKS" CPPFLAGS="-I$P/compat -I$P/nc/include" LDFLAGS="-L$P/nc/lib" LIBS="-lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-process-clocks" ./configure --host=wasm32-unknown-wasi --build=aarch64-apple-darwin --with-build-cc=/usr/bin/cc --disable-nls --disable-ftp --disable-dired --disable-externs --disable-finger --disable-gopher --disable-news --disable-telnet --without-ssl --without-zlib --without-bzlib --without-brotli --without-zstd --without-idn --without-libiconv-prefix --with-screen=ncurses --with-curses-dir="$P/nc" --disable-color-style
 "${cc[@]}" -std=gnu17 -I"$P/compat" -Oz -c offline.c -o offline.o
@@ -54,9 +52,7 @@ echo "Lynx objects built. Linking $P/lynx.wasm with rust-pkg/build-fork.sh" >&2
 bash "$here/../rust-pkg/build-fork.sh" "$P/lynx.wasm" src/*.o \
     WWW/Library/Implementation/libwww.a "$P/nc/lib/libncurses.a" offline.o \
     "$overlay/tty.c" "$here/fetch.c"
-echo "After bash"
 wasm-tools validate "$P/lynx.wasm"
-echo "After validate"
 )
 wasm-tools print "$P/lynx.wasm" | grep '(import ' > "$P/imports"
 grep -F '"ashell_v1" "process_fork"' "$P/imports"
