@@ -14,6 +14,8 @@ mkdir -p "$(dirname "$out")"
 bash perl-xs/build.sh "$out"
 ```
 
+The recipe selects the native compiler and uses `WASI_SDK_PATH` for the WebAssembly build. You can leave `CC`, `CPPFLAGS` and `CFLAGS` out of your build environment. On failure it names the build stage and shows the end of its log when one is available.
+
 The optional second argument is a directory of cached downloads. The recipe checks the SHA-256 digests of [wasi-perl v0.1.0](https://github.com/ClayGendron/wasi-perl/releases/tag/v0.1.0) and its matching wheel. Its pinned source manifest supplies checksums for Perl and both CPAN archives. The wheel supplies library files. The build compiles Perl from source, replaces the static registrations of the two examples with the dlopen backend, runs Asyncify on the interpreter and applies the shared indexed fork profile.
 
 ## Install in Full or Mini
