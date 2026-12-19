@@ -17,8 +17,8 @@
      StrAllocCopy(LYTransferName, "KiB");
      StrAllocCopy(helpfile, HELPFILE);
 +#ifdef __wasi__
-+    /* a-Shell exposes the invocation folder as the guest root. */
-+    StrAllocCopy(startfile, "file://localhost/");
++    /* Let Lynx resolve the working directory even when the guest root differs. */
++    StrAllocCopy(startfile, ".");
 +#else
      StrAllocCopy(startfile, STARTFILE);
 +#endif

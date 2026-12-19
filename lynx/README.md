@@ -22,6 +22,8 @@ Run `bash lynx/check-build.sh "$work" "$work/overlay-check"` with the same archi
 
 On macOS, run `bash lynx/check-startup.sh "$runner" "$module" "$work/startup-check"` with absolute paths to the WasmKit test runner and built module. Use the [WasmKitCommand test host](https://github.com/holzschu/WasmKitCommand/tree/a1c0c84/tests) with a runner that maps `cwd/` to the guest root, forwards the command environment and returns the guest exit status. Use a debug build with guest file tracing enabled to check where Lynx creates its temporary pages. The test uses `expect` for the interactive run.
 
+In a-Shell with [absolute path support](https://github.com/holzschu/a-shell/pull/1305), run `dash lynx/check-cwd.sh new-directory wasmkit "$PWD/lynx.wasm"` from the checkout with the module at its root. The test checks the default listing and an explicit file from a fresh directory.
+
 ## Run
 
 Copy the module into a writable directory and run these commands there in `dash`. By default, Lynx opens the invocation folder when started without a URL. It uses compiled defaults unless you select a configuration with `-cfg` or `LYNX_CFG`. If Lynx cannot find the default temporary directory or the path is not a directory, it uses the invocation folder. You can still set `LYNX_TEMP_SPACE` to a guest directory.
