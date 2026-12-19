@@ -75,7 +75,7 @@ The spawn mode accepts C sources, WASI objects and archives just like the indexe
 
 ## Build a C command that forks
 
-From the repository root, run `bash rust-pkg/build-fork.sh tool.wasm tool.c`. The output must be new. The script accepts one or more C sources, WASI object files or static archives. Avoid input paths or file names starting with `@`, which Clang may read as response files. GNU Make uses the same script to link GNU `timeout` from the objects and libraries selected by Automake.
+From the repository root, run `bash rust-pkg/build-fork.sh tool.wasm tool.c`. For commands with large stack frames, pass `--stack-size=131072` before the output path to reserve 128 KiB instead of the default 64 KiB. The output must be new. The script accepts one or more C sources, WASI object files or static archives. Avoid input paths or file names starting with `@`, which Clang may read as response files. GNU Make uses the same script to link GNU `timeout` from the objects and libraries selected by Automake.
 
 ### Set up once
 
