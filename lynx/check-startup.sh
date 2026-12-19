@@ -6,7 +6,12 @@ runner=${1:?pass the absolute path to the WasmKit runner}
 module=${2:?pass the absolute path to lynx.wasm}
 work=${3:?pass a new directory for the fixture and receipts}
 
+here=$(cd "$(dirname "$0")" && pwd)
+app=${ASHELL_SOURCE:-"$here/../process-overlay"}
+pin=$(<"$here/../rust-pkg/process-overlay-version")
 mkdir "$work"
+mkdir -p "$work/cwd/terminfo/78"
+git -C "$app" show "${pin}:terminfo/78/xterm-256color" > "$work/cwd/terminfo/78/xterm-256color"
 cd "$work"
 mkdir -p cwd/scratch
 printf '<html><body>Lynx local startup fixture</body></html>\n' > cwd/page.html
@@ -59,10 +64,12 @@ grep -Fq 'Configuration file "./absent.cfg" is not available.' bad-config.stderr
 test "$(cat bad-temp.status)" = 1
 grep -Fq './absent/child/: No such directory' bad-temp.stderr
 # Wait for the rendered start page before sending Lynx's unconditional quit key.
-expect -f - "$runner" "$module" > terminal.log 2>&1 <<'EXPECT'
+terminal() {
+    expect -f - "$runner" "$module" "$@" <<'EXPECT'
 set timeout 30
 lassign $argv runner module
-spawn -noecho /usr/bin/env -i HOME=/host TMPDIR=/host/tmp TERM=xterm-256color $runner $module
+set extra [lrange $argv 2 end]
+spawn -noecho /usr/bin/env -i HOME=/host TMPDIR=/host/tmp TERM=xterm-256color {*}$extra $runner $module
 expect {
     -exact "Welcome" { send -- "Q\r" }
     eof { exit 1 }
@@ -77,4 +84,8 @@ if {[lindex $result 2] != 0 || [lindex $result 3] != 0 || [llength $result] != 4
     exit 1
 }
 EXPECT
+}
+terminal > terminal.log 2>&1
+terminal TERMINFO=/terminfo/ > terminfo.log 2>&1
+grep -Eq 'path_open: path = terminfo/([.]/|/)*78/xterm-256color ' terminfo.log
 echo 'PASS Lynx startup, local dump, and explicit paths'

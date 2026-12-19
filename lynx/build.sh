@@ -54,7 +54,8 @@ env NCURSES_CONFIG=none CC="${cc[*]}" AR="$SDK/bin/llvm-ar" RANLIB="$SDK/bin/llv
 sed -i '' 's/^all: lynx[$]x$/all: $(OBJS)/' src/makefile
 make -j2
 echo "Lynx objects built. Linking $P/lynx.wasm with rust-pkg/build-fork.sh" >&2
-bash "$here/../rust-pkg/build-fork.sh" "$P/lynx.wasm" src/*.o \
+# ncurses nests three 32 KiB buffers when reading a-Shell's terminfo file.
+bash "$here/../rust-pkg/build-fork.sh" --stack-size=131072 "$P/lynx.wasm" src/*.o \
     WWW/Library/Implementation/libwww.a "$P/nc/lib/libncursesw.a" offline.o \
     "$overlay/tty.c" "$here/fetch.c"
 wasm-tools validate "$P/lynx.wasm"
