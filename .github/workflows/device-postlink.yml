@@ -1,0 +1,116 @@
+name: Device fork post-link tools
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/device-postlink.yml'
+      - 'rust-pkg/device-postlink/**'
+      - 'rust-pkg/device-sdk/**'
+      - 'packages/llvm-22'
+      - 'uninstall/llvm-22'
+      - 'ports/full-source/checksums'
+      - 'rust-pkg/fork-profile/**'
+      - 'rust-pkg/build-fork.sh'
+      - 'rust-pkg/process-overlay-version'
+      - 'rust-pkg/rust-toolchain-version'
+      - 'rust-pkg/wasi-env.sh'
+      - 'rust-pkg/root.c'
+      - 'rust-pkg/permissions.c'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postlink:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Read process overlay revision
+        id: overlay
+        run: |
+          commit=$(cat rust-pkg/process-overlay-version)
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: holzschu/a-shell
+          ref: ${{ steps.overlay.outputs.commit }}
+          path: process-overlay
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /wasm-process/
+            /Resources/bin/pkg
+            /LICENSE
+          persist-credentials: false
+      - name: Fetch pinned build and comparison tools
+        run: |
+          rustup toolchain install "$(cat rust-pkg/rust-toolchain-version)" \
+            --profile minimal --component rust-docs --target wasm32-wasip1
+          cd "$RUNNER_TEMP"
+          fetch() {
+            curl -fsSL --retry 3 "$1" -o "$2"
+            printf '%s  %s\n' "$3" "$2" | sha256sum --check
+          }
+          fetch 'https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz' wasi-sdk.tar.gz b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4
+          fetch 'https://github.com/bytecodealliance/wasm-tools/releases/download/v1.263.0/wasm-tools-1.263.0-x86_64-linux.tar.gz' wasm-tools.tar.gz 21c036c1740a0552124c79c6e2170cb61c5b016005671a6d5bc06cf642165431
+          fetch 'https://github.com/bytecodealliance/wasmtime/releases/download/v51.0.0/wasmtime-v51.0.0-x86_64-linux.tar.xz' wasmtime.tar.xz a18020674fac4107f329bc9ed720ea9c88e4b30a61e8a527787bcce051123d32
+          fetch 'https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz' binaryen.tar.gz 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
+          mkdir wasi-sdk wasm-tools wasmtime binaryen
+          tar -xf wasi-sdk.tar.gz --strip-components=1 -C wasi-sdk
+          tar -xf wasm-tools.tar.gz --strip-components=1 -C wasm-tools
+          tar -xf wasmtime.tar.xz --strip-components=1 -C wasmtime
+          tar -xf binaryen.tar.gz --strip-components=1 -C binaryen
+          echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi-sdk" >> "$GITHUB_ENV"
+          echo "ASHELL_SOURCE=$GITHUB_WORKSPACE/process-overlay" >> "$GITHUB_ENV"
+          printf '%s\n' "$RUNNER_TEMP/wasm-tools" "$RUNNER_TEMP/wasmtime" "$RUNNER_TEMP/binaryen/bin" >> "$GITHUB_PATH"
+      - name: Build standalone WASI tools
+        run: bash rust-pkg/device-postlink/build.sh "$RUNNER_TEMP/postlink"
+      - name: Compare both WASI tools against the native fork pipeline
+        run: |
+          bash rust-pkg/device-postlink/check.sh "$RUNNER_TEMP/check" \
+            "$RUNNER_TEMP/postlink/payload/tools/wasm-opt.wasm"
+          cmp "$RUNNER_TEMP/postlink/payload/tools/ashell-fork-profile.wasm" \
+            "$RUNNER_TEMP/check/tools/ashell-fork-profile.wasm"
+
+      - name: Fetch Full sysroots for the installer check
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libarchive-tools
+          cd "$RUNNER_TEMP"
+          for asset in llvm-22.tar.gz llvm-22-modern.tar.gz; do
+            # The installer checks the release SHA-256 before extraction.
+            curl -fsSL --retry 3 "https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$asset" -o "$asset"
+          done
+      - name: Package the compared tools and test llvm-22 installation and rollback
+        run: |
+          export LC_ALL=C
+          payload="$RUNNER_TEMP/postlink/payload"
+          inventory="$RUNNER_TEMP/postlink/verified.sha256"
+          (
+            cd "$payload"
+            find licenses/postlink tools -type f | sort | while IFS= read -r file; do
+              shasum -a 256 "$file"
+            done
+          ) > "$inventory"
+          mkdir "$RUNNER_TEMP/fork-sdk"
+          bash rust-pkg/device-sdk/build.sh "$RUNNER_TEMP/fork-sdk" "$payload" "$inventory"
+          bash rust-pkg/device-sdk/stage-catalog.sh "$RUNNER_TEMP/fork-sdk" "$RUNNER_TEMP/fork-catalog"
+          for eh in true false; do
+            CCC_OVERRIDE_OPTIONS="-wasm-use-legacy-eh=$eh" bash rust-pkg/device-sdk/check-install.sh \
+              "$RUNNER_TEMP" "$RUNNER_TEMP/fork-catalog"
+          done
+      - name: Link Samurai with the packaged spawn library on both sysroots
+        run: |
+          bash rust-pkg/device-sdk/check-samurai.sh "$RUNNER_TEMP" \
+            "$RUNNER_TEMP/fork-sdk/ashell-posix-sdk.tar.gz"
+      - name: Save the checked fork SDK and its pkg catalog
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: llvm-22-fork-catalog
+          if-no-files-found: error
+          path: ${{ runner.temp }}/fork-catalog/
