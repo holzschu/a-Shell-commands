@@ -42,3 +42,15 @@ wasmkit lynx.wasm -dump -list_decoded- -restrictions=exec,shell,file_url https:/
 ```
 
 The loader accepts text/html over HTTPS GET with no MIME parameters or a single UTF-8 or US-ASCII charset. It follows 301, 302, 303, 307 and 308 redirects. It rejects POST, HEAD, HTTP and redirects to non-HTTPS destinations. Curl ignores user configuration and verifies the peer certificate. Each request has a 25-second timeout and a 4 MiB body limit. Lynx handles redirects itself, so links use the final URL. The `-validate` option also restricts HTTPS redirects. Use the explicit restrictions above for this check.
+
+`Can't access startfile` means Lynx could not load the initial URL and exited with an error. For HTTPS, this can happen when curl fails, the server refuses the request, or the response falls outside the limits above. Run this command and paste one HTTPS URL at the prompt to see the response with the loader's curl options.
+
+```sh
+printf 'HTTPS URL> ' &&
+IFS= read -r url &&
+curl -q -fsS --globoff --proto '=https' --max-time 25 --max-filesize 4194304 \
+    -o /dev/null -w 'HTTP %{http_code}\nRedirect: %{redirect_url}\nContent-Type: %{content_type}\n' \
+    -- "$url"
+```
+
+For HTTP 301, 302, 303, 307 or 308 with an HTTPS destination, run the command again and paste that URL at the prompt. HTTP 403 means the server refused the request. The status alone does not explain why.
