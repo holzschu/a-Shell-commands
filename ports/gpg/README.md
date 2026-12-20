@@ -36,6 +36,24 @@ mkdir -m 700 "$HOME/Documents/gpg-test" &&
 
 For a standalone module, replace `gpg` with `wasmkit /path/to/gpg.wasm`. If an existing parent directory gives "No such file or directory", check whether the app resolves absolute paths outside the launch directory for indexed commands. Pointing GnuPG at a directory relative to the current working directory could load someone else's configuration.
 
+## Test symmetric encryption
+
+Listing an empty keyring can work without an agent. For `gpg -c`, the client starts a Worker for `gpg-agent --server`. If you copied the modules by hand, give `--agent-program` the absolute path to the matching agent. Putting it next to the client does not install it. With both packages installed by `pkg`, omit `--agent-program` and its argument.
+
+Run this in a fresh test directory with the two trusted modules and a disposable file named `myFile.md`. The port has no external pinentry program. The example uses an isolated keyring and a public test string on standard input.
+
+```sh
+mkdir -m 700 keys &&
+printf 'test-only\n' > test-input &&
+wasmkit ./gpg.wasm --no-options --homedir keys --agent-program "$PWD/gpg-agent.wasm" \
+    --batch --pinentry-mode loopback --passphrase-fd 0 -c myFile.md < test-input &&
+wasmkit ./gpg.wasm --no-options --homedir keys --agent-program "$PWD/gpg-agent.wasm" \
+    --batch --pinentry-mode loopback --passphrase-fd 0 -o recovered -d myFile.md.gpg < test-input &&
+cmp myFile.md recovered
+```
+
+For `IPC connect call failed`, check the agent path and whether the app can start a Worker. For `No pinentry`, check the loopback options. A lock warning for `random_seed` means libgcrypt could not use the seed file. It can occur even when the round trip succeeds.
+
 Use an isolated keyring and loopback pinentry. No GUI pinentry, dirmngr, keyserver, smartcard, daemon or compressed packet support is included. The agent uses `ashell_v1.process_chmod_at` to restrict its private key directory. This needs a host with confined permission changes and iOS 26 or newer. The a-Shell recipe enforces owner-only mode `0700` on existing `private-keys-v1.d` directories. The test starts that directory at `0755` and checks for `0700` from outside the guest. It also checks a separate empty GnuPG home with `gpg --list-keys --no-autostart`. Mode `0700` produces no unsafe-permissions or ownership warning. Mode `0755` produces an unsafe-permissions warning while ownership remains valid. The current build cannot lock key material in memory. Keep real keys out of test runs.
 
 Run `bash ports/gpg/test.sh "$HOME/Documents/bin/gpg"` from a writable directory with Bash, OpenSSL and Perl available. The test uses disposable keyrings and exercises key generation, transfer, signing, tamper detection, encryption, decryption and passphrase handling. Remove the commands with `pkg remove gpg` and `pkg remove gpg-agent`. Keyrings are outside the packages.
