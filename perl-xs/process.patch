@@ -116,3 +116,20 @@
 +pid_t waitpid(pid_t, int *, int);
 
  /* Perl calls these for system() when the platform has no fork(); sandbox-refusals.c defines
+--- a/scripts/20_target.sh
++++ b/scripts/20_target.sh
+@@ -25 +25 @@
+-echo "$want  $TARBALL" | sha256sum -c --status || fail "$TARBALL does not match downloads/SHA256SUMS"
++echo "$want  $TARBALL" | sha256sum -c - >/dev/null || fail "$TARBALL does not match downloads/SHA256SUMS"
+--- a/scripts/lib.sh
++++ b/scripts/lib.sh
+@@ -52,3 +52,3 @@
+     [ -f "$DOWNLOADS/$1" ] || fail "downloads/$1 is missing; run scripts/00_download.sh"
+-    echo "$_pin  $DOWNLOADS/$1" | sha256sum -c --status \
++    echo "$_pin  $DOWNLOADS/$1" | sha256sum -c - >/dev/null \
+         || fail "$1 does not match its SHA-256 in downloads/SHA256SUMS"
+@@ -111,3 +111,3 @@
+     cp "$DOWNLOADS/$1" "$_work/tarball"
+-    if ! echo "$_pin  $_work/tarball" | sha256sum -c --status; then
++    if ! echo "$_pin  $_work/tarball" | sha256sum -c - >/dev/null; then
+         rm -rf "$_work"
