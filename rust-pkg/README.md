@@ -113,11 +113,64 @@ The `ci/wasm-pkg-gnu-process` integration ref selects the GNU recipes. `process-
 
 The GNU coreutils build uses `rust-pkg/gnulib-wasi.c` only in the package's private archive. It uses wasi-libc's locale names and UTC-only time handling, and does not invent a POSIX file-descriptor limit. The selected targets link without Gnulib's unrelated mount, account and networking fallback objects. The build retains `ls`'s error recovery by translating SDK `setjmp` exceptions to the current WebAssembly encoding, and uses Asyncify only for `timeout`'s `fork`/`exec` path. Use the process-aware `wasm` or `wasmkit` in a-Shell; the legacy `wasm3` engine does not implement these imports.
 
+## Build Bash and Zsh locally
+
+Use a clean checkout of this repository and run the commands below from its root in Bash. You need a host C toolchain, GNU Make, Bison, Git, curl, tar with gzip and xz support, patch, shasum, jq, rustup, and uv with Python 3.12 or later available. Install [WASI SDK 34.0](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-34) and [Binaryen 133](https://github.com/WebAssembly/binaryen/releases/tag/version_133) for your host. Use absolute paths without whitespace for the checkout, tools, and build directories. The build downloads the pinned source archives and uses Cargo and uv for host tools.
+
+On macOS, use host `tic` and `infocmp` from ncurses 6.6 for Zsh. If you installed ncurses 6.6 with Homebrew, put it first on PATH with `export PATH="$(brew --prefix ncurses)/bin:$PATH"`. Check both with `tic -V` and `infocmp -V`. The macOS system `tic` 6.0 can fail when it reads the 6.6 terminfo database.
+
+```bash
+export WASI_SDK_PATH=/absolute/path/to/wasi-sdk-34.0
+export WASM_OPT=/absolute/path/to/binaryen-133/bin/wasm-opt
+export CARGO_BUILD_JOBS=2
+rustup toolchain install "$(cat rust-pkg/rust-toolchain-version)" --profile minimal --no-self-update
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/ashell-shells.XXXXXXXX")
+overlay="$work/process-overlay"
+pin=$(cat rust-pkg/process-overlay-version)
+git init "$overlay"
+git -C "$overlay" sparse-checkout set wasm-process
+git -C "$overlay" fetch --depth=1 https://github.com/holzschu/a-shell.git "$pin"
+git -C "$overlay" checkout --detach FETCH_HEAD
+```
+
+The overlay checkout must be clean and at the pinned commit for Zsh. Keep it outside the recipe checkout. The recipes check the SHA-256 of GNU Bash 5.3, Zsh 5.9.2, and ncurses 6.6 against the pins in [gnu-bash.sh](gnu-bash.sh) and [zsh.sh](zsh.sh). From the same directory and shell, run Bash first and then Zsh.
+
+```bash
+bash rust-pkg/gnu-bash.sh "$work/bash-catalog" "$work/bash-build" "$overlay/wasm-process" "$pin"
+bash rust-pkg/zsh.sh "$work/zsh-catalog" "$work/zsh-build" "$overlay/wasm-process" "$pin"
+```
+
+Each catalog contains a receipt and a module named by its SHA-256. Use the receipt to find the module, and use the catalog inspector to check the packaged files.
+
+```bash
+(
+    set -e
+    for shell in bash zsh; do
+        catalog="$work/$shell-catalog"
+        uv run rust-pkg/build.py inspect-catalog "$catalog"
+        digest=$(jq -er '.sha256' "$catalog/receipts/$shell.json")
+        printf '%s\n' "$catalog/artifacts/$digest.wasm"
+    done
+)
+```
+
+Use a fresh `work` directory for another build. The [Linux CI workflow](../.github/workflows/wasm-pkg.yml) selects Bash on `ci/wasm-pkg-bash` or `upstream/bash-wasi` when `rust-pkg/gnu-bash.sh` is present. It selects Zsh on `ci/wasm-pkg-zsh` when both `rust-pkg/zsh.sh` and `rust-pkg/zsh-kit.sh` are present.
+
+### Run the modules in a-Shell
+
+Copy the two catalog modules into a writable a-Shell directory as `bash.wasm` and `zsh.wasm`. In that directory on a process-enabled a-Shell build with indexed WasmKit fork support, check the versions and run a command in each shell.
+
+```sh
+wasmkit ./bash.wasm --version
+wasmkit ./zsh.wasm --version
+wasmkit ./bash.wasm -c 'echo bash-local'
+wasmkit ./zsh.wasm -f -c 'echo zsh-local'
+```
+
 ## GNU Bash process preview
 
-The fork's `ci/wasm-pkg-bash` and `upstream/bash-wasi` refs select `rust-pkg/gnu-bash.sh` in the same workflow. Its single build entry point is `bash rust-pkg/gnu-bash.sh CATALOG WORK_DIRECTORY APP_OVERLAY_DIRECTORY APP_OVERLAY_COMMIT` with absolute paths, WASI SDK 34 via `WASI_SDK_PATH`, and Binaryen 133 via `WASM_OPT`. Pass the repository's `wasm-process/` directory at the commit in `process-overlay-version`. The recipe compiles from that commit's archive and ships the same archive as corresponding source. Reruns use a new build directory, recheck the cached release archive and write the catalog through the same digest-addressed packer. Roll back an install with `pkg remove bash`.
-
-The lane builds the pinned GNU Bash 5.3 archive out of tree and compares the build sources with a fresh extraction carrying the same packaged patch before packing. Its cross-build choices are SDK 34's allocating `getcwd` and plain SJLJ (not `sigsetjmp`), two forced standard/upstream header sets for the fallback objects, and an opt-in WASI CRT entry for Bash's `main` with `envp`. Compile guest objects with `-fsanitize-coverage=trace-pc` and the shared overlay with `ASHELL_WASI_SIGNAL_SAFEPOINTS` for directed INT and TERM; the overlay itself is not instrumented. Binaryen `-O2` before Asyncify keeps the interpreter frames within WasmKit's limit. The standard-EH fork profile runs Asyncify before EH translation, as described in [fork-profile/README.md](fork-profile/README.md). All GPL payloads and corresponding source stay in the package catalog, not the app bundle. This build enables job control and leaves Readline disabled. Qualify `set -m`, Ctrl-Z, `bg`, and `fg` against the matching process-aware runtime; the configure option alone does not establish terminal behavior.
+The recipe builds the pinned GNU Bash 5.3 archive out of tree and compares the build sources with a fresh extraction carrying the same packaged patch before packing. Its cross-build choices are SDK 34's allocating `getcwd` and plain SJLJ (not `sigsetjmp`), two forced standard/upstream header sets for the fallback objects, and an opt-in WASI CRT entry for Bash's `main` with `envp`. Compile guest objects with `-fsanitize-coverage=trace-pc` and the shared overlay with `ASHELL_WASI_SIGNAL_SAFEPOINTS` for directed INT and TERM; the overlay itself is not instrumented. Binaryen `-O2` before Asyncify keeps the interpreter frames within WasmKit's limit. The standard-EH fork profile runs Asyncify before EH translation, as described in [fork-profile/README.md](fork-profile/README.md). All GPL payloads and corresponding source stay in the package catalog, not the app bundle. This build enables job control and leaves Readline disabled. Qualify `set -m`, Ctrl-Z, `bg`, and `fg` against the matching process-aware runtime; the configure option alone does not establish terminal behavior.
 
 When ordinary Bash execution finds no command and the active PATH includes the exact absolute directory `$APPDIR/bin`, the guest tries that bundle path through `execve`. The process host verifies the exact bundled placeholder and command registration. File tests and `type` still use filesystem metadata. A missing registration preserves the usual command-not-found path, including any shell handler.
 
@@ -157,9 +210,7 @@ See the [fork-profile README](fork-profile/README.md) for the producer command, 
 
 ## Zsh process preview
 
-On macOS, use the host `tic` and `infocmp` from ncurses 6.6 when building Zsh. The system `tic` 6.0 can fail while generating `fallback.c` from the 6.6 terminfo database. With Homebrew ncurses installed, run `export PATH="$(brew --prefix ncurses)/bin:$PATH"` before starting the build. Check both tools with `tic -V` and `infocmp -V`.
-
-The `ci/wasm-pkg-zsh` branch selects `rust-pkg/zsh.sh` in the existing WASM pkg workflow. It builds the pinned, unmodified Zsh and ncurses releases against `process-overlay-version`. Binaryen emulates C function-pointer casts before Asyncify so ZLE can call completion hooks with the WASM ABI; the indexed snapshot profile runs afterward. Upstream `make install.fns` stages the functions, completions, and installable scripts as source, separate from the WASM binary. The data archive includes the Zsh, ncurses, and a-Shell process-overlay notices, plus the GPL v2 text for `_darcs`, whose original header and source are retained. The catalog's `sources/` also includes the pinned a-Shell overlay archive. The installed `zsh` launcher prepends the installed functions to `FPATH` and scripts to `PATH` using the current app container's `HOME`. It defaults to WasmKit; set `ASHELL_ZSH_ENGINE=wasm` for WebView. Run `pkg remove zsh` before upgrading an older package. Build success only proves an artifact exists; do not publish a package until both process-aware engines pass.
+The [local recipe](#build-bash-and-zsh-locally) builds the pinned, unmodified Zsh and ncurses releases against `process-overlay-version`. Binaryen emulates C function-pointer casts before Asyncify so ZLE can call completion hooks with the WASM ABI; the indexed snapshot profile runs afterward. Upstream `make install.fns` stages the functions, completions, and installable scripts as source, separate from the WASM binary. The data archive includes the Zsh, ncurses, and a-Shell process-overlay notices, plus the GPL v2 text for `_darcs`, whose original header and source are retained. The catalog's `sources/` also includes the pinned a-Shell overlay archive. The installed `zsh` launcher prepends the installed functions to `FPATH` and scripts to `PATH` using the current app container's `HOME`. It defaults to WasmKit; set `ASHELL_ZSH_ENGINE=wasm` for WebView. Run `pkg remove zsh` before upgrading an older package. Build success only proves an artifact exists; do not publish a package until both process-aware engines pass.
 
 On Simulator, also run `dash accept-zsh-startup.sh wasm /absolute/path/to/zsh.wasm` and repeat with `wasmkit`, in separate fresh directories. Keep the app's `TERMINFO` directory available: the interactive terminfo lookup can exceed the WASI linker's default 64 KiB stack, and a fallback lookup without that preopen can hide the crash. This smoke test checks startup and does not qualify live ZLE editing or job control. Install `axe` and `gtimeout` on the Mac. With the Simulator's main app terminal focused and its WebView loaded, run `bash rust-pkg/accept-zsh-zle.sh SIMULATOR BUNDLE wasm ZSH.wasm RECEIPTS` and repeat with `wasmkit` in a fresh receipts directory. It edits a line with arrow and Backspace key events and checks the exact result, shell status, and stderr. Run `bash rust-pkg/accept-zsh-completion.sh SIMULATOR BUNDLE ENGINE CATALOG RECEIPTS` for each engine to exercise the installed launcher in an isolated home, verify the standard autoload functions, and send real Tab events for command and path completion.
 
