@@ -100,8 +100,8 @@ export LDFLAGS="$LDFLAGS -isysroot $WASI_SDK_PATH/share/wasi-sysroot --target=wa
 configure pinentry-1.3.3 --enable-pinentry-curses --enable-pinentry-tty  --disable-pinentry-emacs --disable-inside-emacs --disable-pinentry-gtk2 --disable-pinentry-qt --disable-pinentry-tqt --disable-pinentry-efl --disable-pinentry-fltk
 src=pinentry-1.3.3
 make -C "$src/secmem" -f Makefile libsecmem.a
-make -C "$src/pinentry" libpinentry.a libpinentry-curses.a pinentry.o 
-make -C "$src/curses" pinentry-curses.o
+make -C "$src/pinentry" -f Makefile libpinentry.a libpinentry-curses.a 
+make -C "$src/curses" -f Makefile pinentry-curses.o
 for tool in pinentry-curses; do 
     bash "$pkg/build-fork.sh" "$out/$tool.wasm" shim.o \
 		$src/curses/pinentry-curses.o \
