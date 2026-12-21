@@ -1,43 +1,241 @@
 #! /bin/sh
-# install file for LLVM/clang auxiliary files:
+# Install Full's LLVM sysroot and its catalog-pinned process SDK overlay.
+set -eu
+unset CDPATH
 
-if [ $APPNAME != "a-Shell" ]
-then
+if [ "${APPNAME:-}" != "a-Shell" ]; then
 	echo "llvm-22 can only be installed in a-Shell, not a-Shell mini"
-	exit
+	exit 0
 fi
 
-packagename=${0##*/}
+fail() { echo "llvm-22: $*" >&2; exit 1; }
 
-# download archive:
-case $CCC_OVERRIDE_OPTIONS in
-        *wasm-use-legacy-eh=false*)
-				curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/llvm-22-modern.tar.gz -o $TMPDIR/llvm.tar.gz --create-dirs --silent ;;
-        *)
-				curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/llvm-22.tar.gz -o $TMPDIR/llvm.tar.gz --create-dirs --silent ;;
+verify_sha() {
+	if command -v sha256 >/dev/null 2>&1; then
+		actual=$(sha256 -q "$1")
+	elif command -v sha256sum >/dev/null 2>&1; then
+		actual=$(sha256sum < "$1")
+	else
+		actual=$(shasum -a 256 < "$1")
+	fi
+	[ "${actual%% *}" = "$2" ] || fail "SHA-256 mismatch for $3"
+}
+
+fetch() { curl --fail --location --silent --show-error "$1" -o "$2"; }
+
+case ${CCC_OVERRIDE_OPTIONS:-} in
+	*wasm-use-legacy-eh=false*)
+		asset=llvm-22-modern.tar.gz
+		base_sha=73075c3c5d8da2a95c7ad2a6b64d5e0021937f1535b069bb9c0d6612ca63c568 ;;
+	*)
+		asset=llvm-22.tar.gz
+		base_sha=a9143caaccccf30b205959bcc6f264f9f2d2f22572919278400406e500224db7 ;;
 esac
+server=${PKG_SERVER:-https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/}
+server=${server%/}/
 
-cd  ~/Library/
-tar -xzf $TMPDIR/llvm.tar.gz 
-cd -
+library=$HOME/Library
+pkg=$HOME/Documents/.pkg
+sdk=$library/ashell-posix-sdk
+previous=$library/.ashell-posix-sdk.previous
+work=$library/.llvm-22.lock
+mkdir -p "$library" "$pkg"
+mkdir "$work" || {
+	echo "llvm-22: cannot create $work. If another operation is running, wait for it." >&2
+	echo "After a forced quit, restart Full, keep the backup by moving $work to an unused path, then restore the original PKG_SERVER and run pkg install llvm-22." >&2
+	exit 1
+}
+# Stage on the same volume. Keep the old paths until every rename succeeds.
+committed=no
+base_started=no
+activate() {
+	if [ -e "$2" ]; then
+		mv "$2" "$work/old-$3"
+	else
+		: > "$work/absent-$3"
+	fi
+	mv "$1" "$2"
+}
+restore() {
+	if [ -e "$work/old-$2" ] || [ -f "$work/absent-$2" ]; then
+		if [ -e "$1" ]; then mv "$1" "$work/failed-$2" || return 1; fi
+		if [ -e "$work/old-$2" ]; then mv "$work/old-$2" "$1" || return 1; fi
+	fi
+}
+# Batch sibling paths so updating thousands of headers takes only a few
+# invocations per directory. The private trees share the live volume.
+move_base_paths() {
+	source=$1 destination=$2 list=$3 parent=
+	set --
+	while IFS= read -r entry; do
+		path=$source/$entry
+		if [ ! -e "$path" ] && [ ! -L "$path" ]; then continue; fi
+		if [ "$#" -gt 0 ] && { [ "$parent" != "${entry%/*}" ] || [ "$#" -eq 64 ]; }; then
+			mv "$@" "$destination/$parent/"
+			set --
+		fi
+		parent=${entry%/*}
+		set -- "$@" "$path"
+	done < "$list"
+	if [ "$#" -gt 0 ]; then mv "$@" "$destination/$parent/"; fi
+}
+restore_base() {
+	while IFS= read -r entry; do
+		staged=$work/base/$entry
+		saved=$work/old-base/$entry
+		live=$library/$entry
+		if [ -e "$saved" ] || [ -L "$saved" ]; then
+			mv "$saved" "$live" || return 1
+		elif [ ! -e "$staged" ]; then
+			# The staged file moved into a previously absent path.
+			mv "$live" "$staged" || return 1
+		fi
+	done < "$work/base.files"
+	# Work from children to parents. A directory can now contain other files.
+	LC_ALL=C sort -r "$work/created-dirs" > "$work/reverse-dirs" || return 1
+	while IFS= read -r entry; do
+		rmdir "$library/$entry" 2>/dev/null || :
+	done < "$work/reverse-dirs"
+}
+cleanup() {
+	if [ "$committed" = no ]; then
+		if [ "$base_started" = yes ]; then restore_base || return; fi
+		restore "$pkg/llvm-22" receipt || return
+		restore "$library/.llvm-22-files" inventory || return
+		# The outgoing SDK may already have moved to the rollback slot.
+		restore "$previous" previous || return
+		if [ -d "$work/failed-previous" ]; then
+			mv "$work/failed-previous" "$work/old-sdk" || return
+		fi
+		restore "$sdk" sdk || return
+	fi
+	rm -rf "${work:?}"
+}
+trap cleanup 0
+trap 'exit 1' 1 2 15
 
-rm $TMPDIR/llvm.tar.gz
-#
-# clean up old files (from LLVM-18):
-rm -rf ~/Library/lib/clang/18
-rm -rf ~/Library/usr/include/wasm32-wasip2
-rm -rf ~/Library/usr/include/wasm32-wasip1-threads
-rm -rf ~/Library/usr/include/wasm32-wasi-threads
-rm -rf ~/Library/usr/lib/wasm32-wasip2
-rm -rf ~/Library/usr/lib/wasm32-wasip1-threads
-rm -rf ~/Library/usr/lib/wasm32-wasi-threads
-rm -rf ~/Library/usr/share/wasm32-wasip2
-rm -rf ~/Library/usr/share/wasm32-wasip1-threads
-rm -rf ~/Library/usr/share/wasm32-wasi-threads
+for path in "$library/usr" "$library/.llvm-22-files" "$pkg/llvm-22"; do
+	[ ! -L "$path" ] || fail "unexpected symlink $path"
+done
+for file in "$library/.llvm-22-files" "$pkg/llvm-22"; do
+	if [ -e "$file" ]; then [ -f "$file" ] || fail "expected a file at $file"; fi
+done
+# Bind the receipt to this installer so a stale catalog response cannot
+# register the old uninstaller, which removed the entire shared sysroot.
+fetch "${server}uninstall/llvm-22" "$work/uninstall"
+verify_sha "$work/uninstall" 6af7088575773bcb50500d8e6532485cb84bd9659dce0b0b4ff6351fead8a7da uninstall/llvm-22
 
-# update commands list:
+stage_sdk() {
+	for dir in "$sdk" "$previous"; do
+		[ ! -L "$dir" ] || fail "unexpected symlink $dir"
+		if [ -e "$dir" ]; then
+			[ -f "$dir/MANIFEST" ] || fail "unrecognized SDK directory $dir"
+		fi
+	done
+
+	sdk_url=${ASHELL_POSIX_SDK_URL:-}
+	sdk_sha=${ASHELL_POSIX_SDK_SHA256:-}
+	if [ -z "$sdk_url$sdk_sha" ]; then
+		fetch "${server}sdk/llvm-22" "$work/sdk.pin" || fail "SDK pin is missing from the package catalog"
+		read -r sdk_sha sdk_url < "$work/sdk.pin" || fail "invalid SDK pin"
+		if [ "$sdk_url" = sdk/ashell-posix-sdk.tar.gz ]; then
+			sdk_url=$server$sdk_url
+		fi
+	fi
+	case $sdk_url in
+		https://*|file:///*) ;;
+		*) fail "expected an HTTPS or absolute file URL for the SDK" ;;
+	esac
+	case $sdk_sha in ''|*[!0-9a-f]*) fail "expected a lowercase SDK SHA-256" ;; esac
+	[ "${#sdk_sha}" -eq 64 ] || fail "expected a 64-digit SDK SHA-256"
+
+	fetch "$sdk_url" "$work/sdk.tar.gz"
+	verify_sha "$work/sdk.tar.gz" "$sdk_sha" "$sdk_url"
+	tar -tzf "$work/sdk.tar.gz" > "$work/sdk.entries"
+	# Only ordinary files and directories within this overlay format are accepted.
+	awk '
+		{ sub(/^\.\//, "") }
+		/(^|\/)\.\.?(\/|$)/ { exit 1 }
+		/^(include|lib|licenses)\/[A-Za-z0-9_.\/+-]*$/ { next }
+		/^tools\/(ashell-postlink|wasm-opt\.wasm|ashell-fork-profile\.wasm)?$/ { next }
+		/^(MANIFEST|SHA256SUMS|ordinary\.rsp|spawn\.rsp|fork\.rsp|posix-compile\.rsp)$/ { next }
+		{ exit 1 }
+	' "$work/sdk.entries" || fail "unexpected SDK archive path"
+	tar -tvzf "$work/sdk.tar.gz" > "$work/sdk.types"
+	awk '/^[d-]/ { next } { exit 1 }' "$work/sdk.types" || fail "unexpected SDK archive entry type"
+	mkdir "$work/new"
+	tar -xzf "$work/sdk.tar.gz" -C "$work/new"
+	for entry in MANIFEST SHA256SUMS include/ashell/process.h lib/libashell-spawn.a \
+		lib/libashell-fork.a ordinary.rsp spawn.rsp fork.rsp posix-compile.rsp; do
+		[ -f "$work/new/$entry" ] || fail "SDK archive is missing $entry"
+	done
+	for field in format=1 target=wasm32-wasip1 process_abi=ashell_v1 llvm_package=llvm-22; do
+		grep -Fxq "$field" "$work/new/MANIFEST" || fail "incompatible SDK manifest ($field)"
+	done
+
+	if grep -Fxq 'postlink=1' "$work/new/MANIFEST"; then
+		for entry in tools/ashell-postlink tools/wasm-opt.wasm tools/ashell-fork-profile.wasm \
+			licenses/postlink/SOURCES licenses/postlink/ashell.txt licenses/postlink/llvm.txt licenses/postlink/binaryen/LICENSE; do
+			[ -f "$work/new/$entry" ] && [ -s "$work/new/$entry" ] || fail "SDK archive is missing $entry"
+		done
+	elif [ -e "$work/new/tools" ] || [ -e "$work/new/licenses/postlink" ]; then
+		fail "unexpected postlink payload without a manifest entry"
+	fi
+}
+
+if [ "${ASHELL_LLVM_STOCK_ONLY:-}" != 1 ]; then
+	stage_sdk
+fi
+
+fetch "https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$asset" "$work/base.tar.gz"
+verify_sha "$work/base.tar.gz" "$base_sha" "$asset"
+tar -tzf "$work/base.tar.gz" > "$work/base.entries"
+# iOS tar lists AppleDouble metadata but may consume it during extraction.
+awk '!/\/$/ && !/(^|\/)\._[^\/]*$/' "$work/base.entries" > "$work/base.files"
+
+echo "Installing $asset"
+mkdir "$work/base"
+tar -xzf "$work/base.tar.gz" -C "$work/base"
+
+# Keep shared directories in place and save only paths LLVM replaces.
+# Visit parents before children so validation never walks a live symlink.
+awk '/\/$/ { sub(/\/$/, ""); print }' "$work/base.entries" > "$work/base.dirs"
+LC_ALL=C sort -u "$work/base.dirs" > "$work/dirs"
+while IFS= read -r entry; do
+	live=$library/$entry
+	[ ! -L "$live" ] || fail "unexpected symlink $live"
+	if [ -e "$live" ]; then [ -d "$live" ] || fail "expected a directory at $live"; fi
+	mkdir -p "$work/old-base/$entry"
+done < "$work/dirs"
+while IFS= read -r entry; do
+	[ -f "$work/base/$entry" ] || fail "staged sysroot is missing $entry"
+	[ ! -d "$library/$entry" ] || [ -L "$library/$entry" ] ||
+		fail "expected a file at $library/$entry"
+done < "$work/base.files"
+# Earlier LLVM packages left untracked targets and Clang resources.
+# Without an ownership record, leave those paths alone.
+: > "$work/created-dirs"
+base_started=yes
+while IFS= read -r entry; do
+	if [ ! -d "$library/$entry" ]; then
+		if mkdir "$library/$entry"; then
+			printf '%s\n' "$entry" >> "$work/created-dirs"
+		else
+			[ -d "$library/$entry" ] && [ ! -L "$library/$entry" ] || exit 1
+		fi
+	fi
+done < "$work/dirs"
+cp "$work/base.files" "$work/inventory"
+move_base_paths "$library" "$work/old-base" "$work/base.files"
+move_base_paths "$work/base" "$library" "$work/base.files"
+if [ -d "$work/new" ] && { [ ! -d "$sdk" ] || ! diff -qr "$sdk" "$work/new" >/dev/null; }; then
+	echo "Installing process SDK in $sdk"
+	activate "$work/new" "$sdk" sdk
+fi
+activate "$work/inventory" "$library/.llvm-22-files" inventory
+activate "$work/uninstall" "$pkg/llvm-22" receipt
+if [ -d "$work/old-sdk" ]; then
+	activate "$work/old-sdk" "$previous" previous
+fi
+committed=yes
 updateCommands
-
-# download uninstall information:
-curl -L https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/uninstall/$packagename -o ~/Documents/.pkg/$packagename --create-dirs --silent
-

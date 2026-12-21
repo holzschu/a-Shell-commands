@@ -1,0 +1,79 @@
+--- a/src/support/threads.cpp
++++ b/src/support/threads.cpp
+@@ -152,7 +152,7 @@
+ }
+ 
+ size_t ThreadPool::getNumCores() {
+-#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
++#if defined(__wasi__) || (defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__))
+   // In an Emscripten build without pthreads support, avoid the overhead of
+   // including support code for the below runtime checks.
+   return 1;
+--- a/src/support/file_lock.h
++++ b/src/support/file_lock.h
+@@ -23,7 +23,7 @@
+ 
+ #include <string>
+ 
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__wasi__)
+ #include <fcntl.h>
+ #include <sys/file.h>
+ #include <unistd.h>
+@@ -32,7 +32,7 @@
+ namespace wasm {
+ 
+ struct FileLock {
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(__wasi__)
+   int fd = -1;
+   FileLock(const std::string& path) {
+     fd = open(path.c_str(), O_RDWR | O_CREAT, 0666);
+--- a/src/tools/fuzzing/fuzz-stats.cpp
++++ b/src/tools/fuzzing/fuzz-stats.cpp
+@@ -30,6 +30,7 @@
+ namespace {
+ 
+ std::string getStatsFilename() {
++#ifndef __wasi__
+   if (const char* env = getenv("BINARYEN_FUZZ_STATS")) {
+     if (env[0] != '\0') {
+       std::string str(env);
+@@ -39,6 +40,7 @@
+       return str;
+     }
+   }
++#endif
+   return "";
+ }
+ 
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -186,7 +186,11 @@
+ 
+ include_directories(${CMAKE_CURRENT_SOURCE_DIR}/src)
+ include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/third_party/FP16/include)
+-if(BUILD_LLVM_DWARF)
++if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
++  add_compile_options(-mllvm -wasm-use-legacy-eh=false)
++endif()
++# Outlining uses the vendored LLVM allocator even with DWARF disabled.
++if(BUILD_LLVM_DWARF OR CMAKE_SYSTEM_NAME STREQUAL "WASI")
+   include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/third_party/llvm-project/include)
+ endif()
+ 
+@@ -461,6 +465,14 @@
+ binaryen_setup_rpath(binaryen)
+ if(BUILD_LLVM_DWARF)
+   target_link_libraries(binaryen PRIVATE llvm_dwarf)
++elseif(CMAKE_SYSTEM_NAME STREQUAL "WASI")
++  # Outlining's suffix tree needs SmallVector growth and allocator errors.
++  target_sources(binaryen PRIVATE
++    third_party/llvm-project/SmallVector.cpp
++    third_party/llvm-project/ErrorHandling.cpp
++  )
++  set_source_files_properties(third_party/llvm-project/ErrorHandling.cpp
++    PROPERTIES COMPILE_OPTIONS -Wno-unused-but-set-global)
+ endif()
+ 
+ if(BUILD_MIMALLOC)
