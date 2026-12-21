@@ -24,8 +24,13 @@ trap 'report_failure "$?"' EXIT
 unset CC CXX CPP AR LD NM RANLIB CFLAGS CXXFLAGS CPPFLAGS LDFLAGS LIBS
 mkdir "$out"
 export TMPDIR=$out WASI_PERL_JOBS=2
-export PATH="/opt/homebrew/opt/coreutils/libexec/gnubin:$PATH"
-sha256sum --version >/dev/null
+if ! command -v sha256sum >/dev/null; then
+    export PATH="/opt/homebrew/opt/coreutils/libexec/gnubin:$PATH"
+fi
+if ! command -v sha256sum >/dev/null; then
+    printf 'sha256sum is required. Install Homebrew coreutils if macOS does not provide it.\n' >&2
+    exit 1
+fi
 
 fetch() {
     local file=$1 hash=$2 url=$3
