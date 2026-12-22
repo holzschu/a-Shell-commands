@@ -44,8 +44,11 @@ fi
 printf '%s  %s\n' "$source_digest" "$archive" | shasum -a 256 -c
 tar -xzf "$archive" -C "$run"
 source="$run/bash-$version"
-registered_patch="$recipe_dir/patches/bash-$version-registered-command.patch"
-patch -d "$source" -p1 < "$registered_patch"
+patches=("$recipe_dir/patches/bash-$version-registered-command.patch"
+  "$recipe_dir/patches/bash-$version-wasi-readline.patch")
+for source_patch in "${patches[@]}"; do
+  patch -d "$source" -p1 < "$source_patch"
+done
 export LC_ALL=C SOURCE_DATE_EPOCH=0
 
 cc=("$CC" --target=wasm32-wasip1 --sysroot="$WASI_SDK_PATH/share/wasi-sysroot")
@@ -75,7 +78,7 @@ bash_cv_getcwd_malloc=yes bash_cv_func_sigsetjmp=missing \
   LDFLAGS="${link_flags[*]}" \
   LIBS="$run/libashell-process.a $LIBS -lsetjmp" \
   "$source/configure" --build="$(bash "$source/support/config.guess")" --host="$ASHELL_WASI_HOST" \
-  --disable-nls --enable-job-control --disable-readline --disable-net-redirections \
+  --disable-nls --enable-job-control --enable-readline --disable-net-redirections \
   --disable-process-substitution --disable-coprocesses --without-bash-malloc
 # These upstream fallback branches omit headers used by the code they compile.
 make -C lib/sh ADDON_CFLAGS="-include $PWD/config.h -include bashintl.h -include error.h" netopen.o
@@ -83,7 +86,8 @@ make -C lib/sh ADDON_CFLAGS='-include errno.h' winsize.o
 make -j2 LDFLAGS="${link_flags[*]} $run/wasi-main-envp.o" bash
 
 # Asyncify without optimization can exceed WasmKit's interpreter frame limit.
-"$wasm_opt" bash -O2 --all-features --disable-compact-imports --asyncify \
+# Binaryen can introduce SIMD instructions that the fork profile rejects.
+"$wasm_opt" bash -O2 --all-features --disable-simd --disable-relaxed-simd --disable-compact-imports --asyncify \
   --pass-arg=asyncify-imports@ashell_v1.process_fork --translate-to-exnref -o "$run/bash.async.wasm"
 CARGO_TARGET_DIR="$work/fork-profile-target" rustup run "$rust_toolchain" cargo run --locked --release \
   --manifest-path "$recipe_dir/fork-profile/Cargo.toml" -- --standard-eh "$run/bash.async.wasm" "$run/bash.wasm"
@@ -91,13 +95,15 @@ CARGO_TARGET_DIR="$work/fork-profile-target" rustup run "$rust_toolchain" cargo 
 # Compare with a fresh extraction, then ship the exact release and build inputs.
 mkdir -p "$run/pristine" "$catalog/sources"
 tar -xzf "$archive" -C "$run/pristine"
-patch -d "$run/pristine/bash-$version" -p1 < "$registered_patch"
+for source_patch in "${patches[@]}"; do
+  patch -d "$run/pristine/bash-$version" -p1 < "$source_patch"
+done
 diff -qr "$source" "$run/pristine/bash-$version"
 sources="$catalog/sources"
 cp "$archive" "$source/COPYING" "$recipe_dir/gnu-bash.sh" "$recipe_dir/wasi-main-envp.c" \
   "$recipe_dir/"{build.py,wasi-env.sh,root.c,permissions.c,process-overlay-version,rust-toolchain-version} "$sources/"
 mkdir -p "$sources/fork-profile/src" "$sources/patches"
-cp "$registered_patch" "$sources/patches/"
+cp "${patches[@]}" "$sources/patches/"
 cp "$recipe_dir/fork-profile/"{Cargo.toml,Cargo.lock} "$sources/fork-profile/"
 cp "$recipe_dir/fork-profile/src/main.rs" "$sources/fork-profile/src/"
 cp "$run/ashell-overlay.tar" "$sources/"
