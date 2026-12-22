@@ -57,9 +57,6 @@ paste
 printf
 qjs
 rg
-rust-coreutils
-rust-numbat
-rust-sd
 rs
 scheme-s7
 sd

@@ -94,7 +94,8 @@ for tool in agent g10; do
         exit 1
     fi
 done
-# done with gpg, now pinentry:
+# done with gpg, now doing pinentry:
+# TODO: add ncurses as dowloaded library since we need it
 export CPPFLAGS="$CPPFLAGS -I$WASI_SDK_PATH/share/wasi-sysroot/include/ncursesw/ -DHAVE_DOSISH_SYSTEM=1"
 export LDFLAGS="$LDFLAGS -isysroot $WASI_SDK_PATH/share/wasi-sysroot --target=wasm32-wasip1 -lc"
 configure pinentry-1.3.3 --enable-pinentry-curses --enable-pinentry-tty  --disable-pinentry-emacs --disable-inside-emacs --disable-pinentry-gtk2 --disable-pinentry-qt --disable-pinentry-tqt --disable-pinentry-efl --disable-pinentry-fltk
@@ -103,6 +104,7 @@ make -C "$src/secmem" -f Makefile libsecmem.a
 make -C "$src/pinentry" -f Makefile libpinentry.a libpinentry-curses.a 
 make -C "$src/curses" -f Makefile pinentry-curses.o
 for tool in pinentry-curses; do 
+	# this step doesn't work yet
     bash "$pkg/build-fork.sh" "$out/$tool.wasm" shim.o \
 		$src/curses/pinentry-curses.o \
 		$src/pinentry/libpinentry.a \
