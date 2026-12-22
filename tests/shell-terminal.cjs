@@ -26,16 +26,21 @@ if (!mode) {
     assert.equal(command.stderr, '');
 
     const terminal = run('tty', [
-        'PS1="ashell-probe> "; printf "interactive:%s\\n" "$-"',
+        'PS1="ashell-""probe> "; printf "interactive:%s\\n" "$-"',
         'probe() { printf "completion:%s\\n" "$1"; }',
         shell === 'bash' ? 'complete -W unique-completion probe' :
             "compctl -k '(unique-completion)' probe",
         'probe unique-c\t',
         'printf "editing:%s\\n" ediX\x7fted',
+        ...(shell === 'zsh' ? ['exec 2>&1', 'PS1="after-""redirect> "'] : []),
         'exit 0',
         '',
     ].join('\n'));
     assert.match(terminal.stderr, /ashell-probe> /);
+    if (shell === 'zsh') {
+        assert.match(terminal.stderr, /after-redirect> /);
+        assert.doesNotMatch(terminal.stdout, /after-redirect> /);
+    }
     assert.match(terminal.stdout, /^interactive:[^\n]*i/m);
     assert.match(terminal.stdout, /^completion:unique-completion$/m, terminal.stderr);
     assert.match(terminal.stdout, /^editing:edited$/m);
@@ -58,9 +63,10 @@ const wasiImports = { ...wasi.wasiImport };
 for (const name of ['fd_read', 'fd_filestat_get', 'fd_fdstat_set_flags']) {
     wasiImports[name] = (fd, ...args) => wasi.wasiImport[name](resolve(fd), ...args);
 }
-// A terminal descriptor is bidirectional. Capture its output on stderr.
+// The app reads display output on stdout and stderr only. Writes to a
+// duplicate of the input socket do not reach the user's terminal.
 wasiImports.fd_write = (fd, ...args) =>
-    wasi.wasiImport.fd_write(terminal(fd) && resolve(fd) === 0 ? 2 : resolve(fd), ...args);
+    resolve(fd) === 0 ? 8 : wasi.wasiImport.fd_write(resolve(fd), ...args);
 wasiImports.fd_fdstat_get = (fd, out) => {
     const status = wasi.wasiImport.fd_fdstat_get(resolve(fd), out);
     if (status === 0 && terminal(fd)) {

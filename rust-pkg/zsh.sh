@@ -59,6 +59,7 @@ tar -xf "$zsh_archive" -C "$work"
 tar -xf "$ncurses_archive" -C "$work"
 source="$work/zsh-$zsh_version"
 term_source="$work/ncurses-$ncurses_version"
+patch -d "$source" -p1 < "$recipe/patches/zsh-5.9.2-split-tty.patch"
 
 [[ $overlay_commit == "$(<"$recipe/process-overlay-version")" ]]
 export ASHELL_SOURCE
@@ -107,7 +108,7 @@ ac_cv_func_getrusage=no CPPFLAGS="$CPPFLAGS -I$work/terminal/include" CFLAGS="$C
 make -k -j2 CPP="$CC -E ${flags[*]}" > make.log 2>&1 || { grep -E 'error:|Error|undefined symbol' make.log >&2; exit 1; }
 
 # ZLE registers invalidate_list(void) as a Hookfn taking two arguments.
-# Normalize C function-pointer casts before Asyncify without patching Zsh.
+# Normalize C function-pointer casts before Asyncify for the ZLE hooks.
 # Binaryen 133 cannot Asyncify try_table. Convert legacy EH only afterward.
 "$wasm_opt" Src/zsh -O2 --fpcast-emu --asyncify --pass-arg=asyncify-imports@ashell_v1.process_fork \
   --emit-exnref -o "$work/zsh.asyncified.wasm"
@@ -126,7 +127,8 @@ cp "$recipe/GPL-2.0.txt" "$share/GPL-2.0.txt"
 printf '%s  %s\n' edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6 "$share/GPL-2.0.txt" | shasum -a 256 -c -
 cp "$source/LICENCE" "$share/LICENCE.zsh"
 cp "$term_source/COPYING" "$share/COPYING.ncurses"
-mkdir -p "$catalog/sources"
+mkdir -p "$catalog/sources/patches"
+cp "$recipe/patches/zsh-5.9.2-split-tty.patch" "$catalog/sources/patches/"
 git -c tar.umask=0002 -C "$ASHELL_SOURCE" archive --format=tar "$overlay_commit" LICENSE wasm-process > "$catalog/sources/ashell-overlay.tar"
 tar -xOf "$catalog/sources/ashell-overlay.tar" LICENSE > "$share/LICENSE.ashell"
 cp "$share/"{LICENCE.zsh,COPYING.ncurses,LICENSE.ashell,GPL-2.0.txt} "$catalog/sources/"
