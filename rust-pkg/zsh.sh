@@ -32,8 +32,8 @@ recipe_status=$(git -C "$recipe" status --porcelain --untracked-files=all -- .)
 if ! git -C "$recipe" diff --quiet HEAD || [[ -n $recipe_status ]]; then
   echo 'The package recipe checkout must be clean' >&2
   echo recipt_status: $recipe_status
-  echo git command: 
-   git -C "$recipe" diff --quiet HEAD 
+  echo git commands: git -C "$recipe" status --porcelain --untracked-files=all -- .
+  echo git -C "$recipe" diff --quiet HEAD 
   exit 2
 fi
 recipe_commit=$(git -C "$recipe" rev-parse HEAD)
