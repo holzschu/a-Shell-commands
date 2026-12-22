@@ -105,11 +105,17 @@ make -C "$src/pinentry" -f Makefile libpinentry.a libpinentry-curses.a
 make -C "$src/curses" -f Makefile pinentry-curses.o
 for tool in pinentry-curses; do 
 	# this step doesn't work yet
+    # binaries are larger with .o files
+    # Fails with: Error: "requires process_fork import and _start, memory and __stack_pointer exports"
+    # which comes from rust-pkg/fork-profile/target/release/ashell-fork-profile 
     bash "$pkg/build-fork.sh" "$out/$tool.wasm" shim.o \
 		$src/curses/pinentry-curses.o \
-		$src/pinentry/libpinentry.a \
-		$src/pinentry/libpinentry-curses.a \
-		$src/secmem/libsecmem.a \
+		$src/pinentry/argparse.o \
+		$src/pinentry/libpinentry_curses_a-pinentry-curses.o \
+		$src/pinentry/pinentry.o \
+		$src/pinentry/password-cache.o \
+		$src/secmem/util.o \
+		$src/secmem/secmem.o \
 		$WASI_SDK_PATH/share/wasi-sysroot/lib/wasm32-wasip1/libncursesw.a \
         prefix/lib/{libassuan,libgpg-error}.a wasm-process/tty.c
 	echo done running build-fork
