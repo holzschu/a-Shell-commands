@@ -24,8 +24,13 @@ trap 'report_failure "$?"' EXIT
 unset CC CXX CPP AR LD NM RANLIB CFLAGS CXXFLAGS CPPFLAGS LDFLAGS LIBS
 mkdir "$out"
 export TMPDIR=$out WASI_PERL_JOBS=2
-export PATH="/opt/homebrew/opt/coreutils/libexec/gnubin:$PATH"
-sha256sum --version >/dev/null
+if ! command -v sha256sum >/dev/null; then
+    export PATH="/opt/homebrew/opt/coreutils/libexec/gnubin:$PATH"
+fi
+if ! command -v sha256sum >/dev/null; then
+    printf 'sha256sum is required. Install Homebrew coreutils if macOS does not provide it.\n' >&2
+    exit 1
+fi
 
 fetch() {
     local file=$1 hash=$2 url=$3
@@ -74,14 +79,18 @@ log=$out/host.log
 (
     cd "$build/native"
     set -x
-    sh Configure -des -Ud_pipe2 -Ud_dup3 -Dprefix="$build/native-install" -Dman1dir=none -Dman3dir=none
+    sh Configure -des -Ud_pipe2 -Ud_dup3 -Dprefix="$build/native-install" -Dman1dir=none -Dman3dir=none \
+    	-Dcc="clang -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" \
+    	-Accflags="-isysroot /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" \
+    	-Aldflags="-isysroot /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
     make -j2
     make install
 ) > "$log" 2>&1
 sha256sum "$build/native/miniperl" > "$build/.native.stamp"
 
 phase='process overlay'
-log=
+echo $phase
+log=$out/begin.log
 # GNUmakefile and Makefile must be distinct on case-insensitive APFS.
 sed -i '' "s/^WASI_SDK_NAME=.*/WASI_SDK_NAME=wasi-sdk/" "$root/scripts/lib.sh"
 patch -d "$root" -p1 < "$src/process.patch"
@@ -104,14 +113,20 @@ mkdir -p "$root/recipes/patches/perl-5.42.3"
 cp "$src/one-liner.patch" "$root/recipes/patches/perl-5.42.3/"
 # Stop after the command. The unrelated snapshot reactor requires SDK 34.
 sed '/^# The reactor.s entry/,$d' "$root/scripts/20_target.sh" > "$root/scripts/command.sh"
+sed  -i '' 's/sha256sum -c --status/sha256sum -c -/' "$root/scripts/command.sh"
+sed  -i '' 's/sha256sum -c --status/sha256sum -c -/g' "$root/scripts/lib.sh"
 phase='WASI Perl build'
+echo $phase
 log=$build/logs/20_target.log
 bash "$root/scripts/command.sh"
+echo after scripts/command.sh
 phase='WASI Perl link'
+echo $phase
 log=$out/link.log
 bash "$src/link.sh" "$out" > "$log" 2>&1
 
 phase='XS and package preparation'
+echo $phase
 log=
 unzip -qj "$out/$wheel" wasi_perl/artifacts/Artistic wasi_perl/artifacts/Copying \
     wasi_perl-0.1.0.dist-info/licenses/LICENSE -d "$out/licenses"

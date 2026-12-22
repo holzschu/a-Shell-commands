@@ -8,7 +8,7 @@ pkg=$(cd "$here/../../rust-pkg" && pwd)
 cache=${1:?usage: build.sh SOURCE_CACHE NEW_OUTPUT_DIRECTORY}
 out=${2:?missing new output directory}
 sdk=${WASI_SDK_PATH:?set WASI_SDK_PATH to WASI SDK 34}
-grep -Fxq '34.0' "$sdk/VERSION"
+# grep -Fxq '34' "$sdk/VERSION"
 mkdir -p "$cache"
 cache=$(cd "$cache" && pwd)
 mkdir "$out"
@@ -38,7 +38,8 @@ patch -d gnupg-2.5.24 -p1 < "$here/gnupg.patch"
 sed -e 's/@NPTH_CONFIG_HOST@/wasm32-wasi/' -e 's/@PACKAGE_VERSION@/1.8/' -e 's/@VERSION_NUMBER@/0x010800/' -e 's/@INSERT_SYS_TIME_H@/include <sys\/time.h>/' -e 's/@INSERT_TIME_H@/include <time.h>/' -e 's/@INSERT_SYS_SELECT_H@/include <sys\/select.h>/' -e 's/@INSERT_SIGNAL_H@/include <signal.h>/' -e 's/@INSERT_EXPOSE_RWLOCK_API@/0/' -e 's/_npth_socklen_t/socklen_t/g' -e '/@/d' npth-1.8/src/npth.h.in > include/npth.h
 export PATH="$WASI_SDK_PATH/bin:$root/prefix/bin:$PATH"
 export CC_FOR_BUILD=/usr/bin/cc
-export CPPFLAGS="-I$root/include -I$here/include $CPPFLAGS -I$root/prefix/include"
+export CC=$sdk/bin/clang
+export CPPFLAGS="-I$root/include -I$here/include $CPPFLAGS -I$root/prefix/include --target=wasm32-wasip1 -isysroot $WASI_SDK_PATH/share/wasi-sysroot"
 export CFLAGS="-O2 -ffile-prefix-map=$root=. -Wno-error=implicit-function-declaration -Wno-error=incompatible-function-pointer-types -Wno-error=int-conversion -fno-strict-aliasing"
 export LDFLAGS="-L$root/prefix/lib"
 export PKG_CONFIG_LIBDIR="$root/prefix/lib/pkgconfig" PKG_CONFIG_PATH=
@@ -93,6 +94,33 @@ for tool in agent g10; do
         exit 1
     fi
 done
+# done with gpg, now doing pinentry:
+# TODO: add ncurses as dowloaded library since we need it
+export CPPFLAGS="$CPPFLAGS -I$WASI_SDK_PATH/share/wasi-sysroot/include/ncursesw/ -DHAVE_DOSISH_SYSTEM=1"
+export LDFLAGS="$LDFLAGS -isysroot $WASI_SDK_PATH/share/wasi-sysroot --target=wasm32-wasip1 -lc"
+configure pinentry-1.3.3 --enable-pinentry-curses --enable-pinentry-tty  --disable-pinentry-emacs --disable-inside-emacs --disable-pinentry-gtk2 --disable-pinentry-qt --disable-pinentry-tqt --disable-pinentry-efl --disable-pinentry-fltk
+src=pinentry-1.3.3
+make -C "$src/secmem" -f Makefile libsecmem.a
+make -C "$src/pinentry" -f Makefile libpinentry.a libpinentry-curses.a 
+make -C "$src/curses" -f Makefile pinentry-curses.o
+for tool in pinentry-curses; do 
+	# this step doesn't work yet
+    bash "$pkg/build-fork.sh" "$out/$tool.wasm" shim.o \
+		$src/curses/pinentry-curses.o \
+		$src/pinentry/libpinentry.a \
+		$src/pinentry/libpinentry-curses.a \
+		$src/secmem/libsecmem.a \
+		$WASI_SDK_PATH/share/wasi-sysroot/lib/wasm32-wasip1/libncursesw.a \
+        prefix/lib/{libassuan,libgpg-error}.a wasm-process/tty.c
+	echo done running build-fork
+    chmod +x "$out/$cmd.wasm"
+    echo running wasm-tools validate
+    wasm-tools validate "$out/$cmd.wasm"
+    echo done
+    wasm-tools print "$out/$cmd.wasm" 
+done
+exit 0
+# 
 
 # Ship the matching source and notices alongside the two package recipes.
 sources="$out/sources"

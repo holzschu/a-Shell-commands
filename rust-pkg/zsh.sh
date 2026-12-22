@@ -31,6 +31,9 @@ fi
 recipe_status=$(git -C "$recipe" status --porcelain --untracked-files=all -- .)
 if ! git -C "$recipe" diff --quiet HEAD || [[ -n $recipe_status ]]; then
   echo 'The package recipe checkout must be clean' >&2
+  echo recipt_status: $recipe_status
+  echo git commands: git -C "$recipe" status --porcelain --untracked-files=all -- .
+  echo git -C "$recipe" diff --quiet HEAD 
   exit 2
 fi
 recipe_commit=$(git -C "$recipe" rev-parse HEAD)
@@ -38,7 +41,8 @@ rustc_version=$(rustup run "$rust_toolchain" rustc --version)
 "$wasm_opt" --version | grep -Eq '^wasm-opt version 133([[:space:]]|$)'
 
 zsh_version=5.9.2
-zsh_url="https://www.zsh.org/pub/zsh-$zsh_version.tar.xz"
+# zsh.org moves superseded releases from pub/ to pub/old/.
+zsh_url="https://www.zsh.org/pub/old/zsh-$zsh_version.tar.xz"
 zsh_sha=36fa734374b44783582cec09bcd67822e2f992c779ec1624ab5596df078d2f81
 ncurses_version=6.6
 ncurses_url="https://invisible-mirror.net/archives/ncurses/ncurses-$ncurses_version.tar.gz"

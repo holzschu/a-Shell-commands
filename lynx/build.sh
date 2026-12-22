@@ -17,7 +17,8 @@ fi
 # shellcheck source=../rust-pkg/wasi-env.sh
 (source "$here/../rust-pkg/wasi-env.sh" "$P")
 export PATH="$SDK/bin:$PATH"
-ncurses_tools=$(brew --prefix ncurses)/bin
+# ncurses_tools=$(brew --prefix ncurses)/bin
+ncurses_tools=/usr/local/bin
 if [[ ! -x "$ncurses_tools/tic" || ! -x "$ncurses_tools/infocmp" ]]; then
     echo 'Install Homebrew ncurses for the host tic and infocmp tools.' >&2
     exit 1
@@ -34,6 +35,7 @@ sed '/^__attribute__((const))$/d' "$SDK/share/wasi-sysroot/include/wasm32-wasip2
 echo 'extern int h_errno;' >> "$P/compat/netdb.h"
 (
 cd "$P/curses"
+./configure --host=wasm32-unknown-wasip1 --build=aarch64-apple-darwin --prefix="$P/nc" --with-build-cc=/usr/bin/cc --without-shared --with-normal --without-debug --without-cxx --without-cxx-binding --without-ada --without-progs --without-tests --without-manpages --disable-mixed-case --disable-db-install --disable-widec --enable-overwrite --without-pthread --without-dlsym --without-termlib --disable-stripping
 export CC="${cc[*]}" AR="$SDK/bin/llvm-ar" NM="$SDK/bin/llvm-nm" RANLIB="$SDK/bin/llvm-ranlib" CFLAGS="-O1 -std=gnu17 -Wno-error=implicit-function-declaration -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_PROCESS_CLOCKS" LIBS="-lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-process-clocks"; export CPPFLAGS="-I$P/compat"; export CFLAGS="$CFLAGS -D_DEFAULT_SOURCE"; export cf_cv_have_tcgetattr=yes cf_cv_sig_atomic_t=int
 ./configure --host=wasm32-unknown-wasi --build=aarch64-apple-darwin --prefix="$P/nc" --with-build-cc=/usr/bin/cc --without-shared --with-normal --without-debug --without-cxx --without-cxx-binding --without-ada --without-progs --without-tests --without-manpages --disable-mixed-case --disable-db-install --with-default-terminfo-dir=/usr/share/terminfo --with-terminfo-dirs=/usr/share/terminfo --with-fallbacks=xterm,xterm-256color --with-tic-path="$ncurses_tools/tic" --with-infocmp-path="$ncurses_tools/infocmp" --enable-widec --enable-ext-colors --enable-overwrite --without-pthread --without-dlsym --without-termlib --disable-stripping
 make -C include -j2

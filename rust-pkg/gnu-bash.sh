@@ -70,7 +70,7 @@ cd "$run/build"
 # SDK 34 implements allocating getcwd and plain SJLJ, not POSIX sigsetjmp.
 # Configure cannot run those probes during cross-compilation.
 bash_cv_getcwd_malloc=yes bash_cv_func_sigsetjmp=missing \
-  CC_FOR_BUILD=cc \
+  CC_FOR_BUILD="clang -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" \
   CFLAGS="-O2 -g0 -std=gnu17 -ffile-prefix-map=$run=/build -mllvm -wasm-enable-sjlj -fsanitize-coverage=trace-pc" \
   LDFLAGS="${link_flags[*]}" \
   LIBS="$run/libashell-process.a $LIBS -lsetjmp" \
