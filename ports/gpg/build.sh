@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the two opt-in WASI commands outside the app.
+# Build the opt-in WASI commands outside the app.
 set -euo pipefail
 unset CDPATH
 export LC_ALL=C
@@ -94,35 +94,33 @@ for tool in agent g10; do
         exit 1
     fi
 done
-# done with gpg, now doing pinentry:
-# TODO: add ncurses as dowloaded library since we need it
-export CPPFLAGS="$CPPFLAGS -I$WASI_SDK_PATH/share/wasi-sysroot/include/ncursesw/ -DHAVE_DOSISH_SYSTEM=1"
-export LDFLAGS="$LDFLAGS -isysroot $WASI_SDK_PATH/share/wasi-sysroot --target=wasm32-wasip1 -lc"
-configure pinentry-1.3.3 --enable-pinentry-curses --enable-pinentry-tty  --disable-pinentry-emacs --disable-inside-emacs --disable-pinentry-gtk2 --disable-pinentry-qt --disable-pinentry-tqt --disable-pinentry-efl --disable-pinentry-fltk
+# Pinentry is a leaf process. It needs the terminal overlay, but does not
+# fork, so there is no continuation for Asyncify or the fork indexer.
 src=pinentry-1.3.3
-make -C "$src/secmem" -f Makefile libsecmem.a
-make -C "$src/pinentry" -f Makefile libpinentry.a libpinentry-curses.a 
-make -C "$src/curses" -f Makefile pinentry-curses.o
-for tool in pinentry-curses; do 
-	# this step doesn't work yet
-    bash "$pkg/build-fork.sh" "$out/$tool.wasm" shim.o \
-		$src/curses/pinentry-curses.o \
-		$src/pinentry/libpinentry.a \
-		$src/pinentry/libpinentry-curses.a \
-		$src/secmem/libsecmem.a \
-		$WASI_SDK_PATH/share/wasi-sysroot/lib/wasm32-wasip1/libncursesw.a \
-        prefix/lib/{libassuan,libgpg-error}.a wasm-process/tty.c
-	echo done running build-fork
-    chmod +x "$out/$cmd.wasm"
-    echo running wasm-tools validate
-    wasm-tools validate "$out/$cmd.wasm"
-    echo done
-    wasm-tools print "$out/$cmd.wasm" 
-done
-exit 0
-# 
+patch -d "$src" -p1 < "$here/pinentry.patch"
+configure "$src" --enable-pinentry-tty --disable-pinentry-curses --disable-fallback-curses \
+    --disable-pinentry-emacs --disable-inside-emacs --disable-pinentry-gtk2 \
+    --disable-pinentry-gnome3 --disable-pinentry-qt --disable-pinentry-qt5 \
+    --disable-pinentry-qt4 --disable-pinentry-tqt --disable-pinentry-efl --disable-pinentry-fltk
+make -C "$src/secmem" libsecmem.a
+make -C "$src/pinentry" libpinentry.a
+make -C "$src/tty" pinentry-tty.o
+# libassuan's system hook table references fork until wasm-opt removes the
+# unused client code. Resolve it at link time and verify it is gone below.
+bash "$pkg/build-fork.sh" --spawn pinentry-linked.wasm shim.o \
+    "$src/tty/pinentry-tty.o" "$src/pinentry/libpinentry.a" "$src/secmem/libsecmem.a" \
+    prefix/lib/{libassuan,libgpg-error}.a wasm-process/{tty,fork}.c
+"${WASM_OPT:-wasm-opt}" -O2 pinentry-linked.wasm -o "$out/pinentry-tty.wasm"
+chmod +x "$out/pinentry-tty.wasm"
+wasm-tools validate "$out/pinentry-tty.wasm"
+wasm-tools print "$out/pinentry-tty.wasm" | awk '/^  \(import / {print $2, $3}' > pinentry.imports
+grep -Fq '"ashell_v1" "process_tty"' pinentry.imports
+if grep -E '"sock_|"process_fork"' pinentry.imports || grep -aFq "$root" "$out/pinentry-tty.wasm"; then
+    echo "Unexpected fork, socket import or local build path in pinentry-tty" >&2
+    exit 1
+fi
 
-# Ship the matching source and notices alongside the two package recipes.
+# Ship the matching source and notices alongside the package recipes.
 sources="$out/sources"
 mkdir -p "$sources/ports/gpg/include/sys" "$sources/rust-pkg/fork-profile/src"
 while read -r sha name; do
@@ -132,8 +130,8 @@ while read -r sha name; do
     cp "$src"/COPYING* "$sources/$src/"
 done < "$here/checksums"
 (cd "$sources" && shasum -c -a 256 "$here/checksums")
-cp "$here"/{README.md,build.sh,checksums,gnupg.patch,libassuan.patch,objects.mk,shim.c,test.sh,test-homedir.sh} "$sources/ports/gpg/"
-cp "$here/include/__struct_sockaddr_un.h" "$sources/ports/gpg/include/"
+cp "$here"/{README.md,build.sh,checksums,gnupg.patch,libassuan.patch,pinentry.patch,objects.mk,shim.c,test.sh,test-homedir.sh,test-pinentry.sh} "$sources/ports/gpg/"
+cp "$here/include/"{__struct_sockaddr_un.h,pinentry-input.h} "$sources/ports/gpg/include/"
 cp "$here/include/sys/socket.h" "$sources/ports/gpg/include/sys/"
 cp "$pkg"/{README.md,build.py,build-fork.sh,wasi-env.sh,permissions.c,root.c,process-overlay-version,rust-toolchain-version} "$sources/rust-pkg/"
 cp "$pkg/fork-profile"/{Cargo.toml,Cargo.lock} "$sources/rust-pkg/fork-profile/"
@@ -142,6 +140,9 @@ git -c tar.umask=0002 -C "$ASHELL_SOURCE" archive "$pin" LICENSE wasm-process | 
 jq -n --arg overlay "$pin" --arg overlay_url "https://github.com/holzschu/a-shell/tree/$pin/wasm-process" \
     '{source:"GnuPG",version:"2.5.24",sources:"sources/",overlay_commit:$overlay,overlay_url:$overlay_url,wasi_sdk:34,binaryen:133}' \
     > "$sources/provenance.json"
+jq '.source = "Pinentry" | .version = "1.3.3"' "$sources/provenance.json" > "$sources/pinentry.json"
+uv run "$pkg/build.py" pack-wasm "$out/pinentry-tty.wasm" --name pinentry-tty \
+    --source "$out" --provenance "$sources/pinentry.json"
 for cmd in gpg-agent gpg; do
     uv run "$pkg/build.py" pack-wasm "$out/$cmd.wasm" --name "$cmd" \
         --source "$out" --provenance "$sources/provenance.json"

@@ -11,7 +11,7 @@
  ***
 --- a/g10/call-agent.c
 +++ b/g10/call-agent.c
-@@ -246,14 +246,26 @@
+@@ -246,14 +246,30 @@
      rc = 0;
    else
      {
@@ -36,7 +36,11 @@
 +      rc = opt.autostart && path && strchr (path, '/') ? assuan_new (&agent_ctx) : gpg_error (GPG_ERR_NO_AGENT);
 +      if (!rc)
 +        {
-+          rc = assuan_pipe_connect (agent_ctx, path, args, keep, NULL, NULL, 0);
++          /* Only this connection may establish the terminal for Pinentry. */
++          if (unsetenv ("ASHELL_PINENTRY_FD"))
++            rc = gpg_error_from_syserror ();
++          else
++            rc = assuan_pipe_connect (agent_ctx, path, args, keep, NULL, NULL, 0);
 +          if (rc)
 +            {
 +              assuan_release (agent_ctx);
@@ -46,7 +50,7 @@
        if (!opt.autostart && gpg_err_code (rc) == GPG_ERR_NO_AGENT)
          {
            static int shown;
-@@ -3465,3 +3477,11 @@
+@@ -3465,3 +3481,11 @@
    err = get_assuan_server_version (agent_ctx, 0, r_version);
    return err;
  }
@@ -82,16 +86,22 @@
    else if (log_get_errorcount(0))
 --- a/agent/gpg-agent.c
 +++ b/agent/gpg-agent.c
-@@ -1417,6 +1417,8 @@
+@@ -1417,6 +1417,14 @@
      bind_textdomain_codeset (PACKAGE_GT, "UTF-8");
  #endif
 
 +  if (!pipe_server || is_daemon || is_supervised)
 +    return 2;
++  /* Do not search PATH or the launch directory for the installed helper.  */
++  const char *home = getenv ("HOME");
++  if (!opt.pinentry_program && home && *home == '/')
++    opt.pinentry_program = make_filename (home, "Documents", "bin",
++                                          "pinentry-tty.wasm3", NULL);
++
    if (!pipe_server && !is_daemon && !gpgconf_list && !is_supervised)
      {
       /* We have been called without any command and thus we merely
-@@ -2406,10 +2408,8 @@
+@@ -2406,10 +2414,8 @@
      }
    else
      {
@@ -104,3 +114,21 @@
          log_error (_("can't set permissions of '%s': %s\n"),
                     fname, strerror (errno));
      }
+--- a/agent/call-pinentry.c
++++ b/agent/call-pinentry.c
+@@ -1329,4 +1329,8 @@
+   int err;
+
++  /* The pipe server has no client socket.  Its watcher would immediately
++     return, but creating a thread fails on single-threaded WASI.  */
++  if (*sock_p == GNUPG_INVALID_FD)
++    return 0;
+   err = npth_attr_init (&tattr);
+   if (err)
+@@ -1353,4 +1357,6 @@
+   int err;
+
++  if (*sock_p == GNUPG_INVALID_FD)
++    return;
+   *sock_p = GNUPG_INVALID_FD;
+   err = npth_join (*thread_p, NULL);
