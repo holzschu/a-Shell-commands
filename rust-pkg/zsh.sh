@@ -59,7 +59,10 @@ tar -xf "$zsh_archive" -C "$work"
 tar -xf "$ncurses_archive" -C "$work"
 source="$work/zsh-$zsh_version"
 term_source="$work/ncurses-$ncurses_version"
-patch -d "$source" -p1 < "$recipe/patches/zsh-5.9.2-split-tty.patch"
+patches=("$recipe/patches/zsh-5.9.2-split-tty.patch" "$recipe/patches/zsh-5.9.2-script-interpreter.patch")
+for source_patch in "${patches[@]}"; do
+  patch -d "$source" -p1 < "$source_patch"
+done
 
 [[ $overlay_commit == "$(<"$recipe/process-overlay-version")" ]]
 export ASHELL_SOURCE
@@ -128,7 +131,7 @@ printf '%s  %s\n' edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233
 cp "$source/LICENCE" "$share/LICENCE.zsh"
 cp "$term_source/COPYING" "$share/COPYING.ncurses"
 mkdir -p "$catalog/sources/patches"
-cp "$recipe/patches/zsh-5.9.2-split-tty.patch" "$catalog/sources/patches/"
+cp "${patches[@]}" "$catalog/sources/patches/"
 git -c tar.umask=0002 -C "$ASHELL_SOURCE" archive --format=tar "$overlay_commit" LICENSE wasm-process > "$catalog/sources/ashell-overlay.tar"
 tar -xOf "$catalog/sources/ashell-overlay.tar" LICENSE > "$share/LICENSE.ashell"
 cp "$share/"{LICENCE.zsh,COPYING.ncurses,LICENSE.ashell,GPL-2.0.txt} "$catalog/sources/"
