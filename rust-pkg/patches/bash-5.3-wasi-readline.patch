@@ -1,0 +1,38 @@
+--- a/bashline.c
++++ b/bashline.c
+@@ -2722,7 +2722,8 @@
+ char *
+ bash_groupname_completion_function (const char *text, int state)
+ {
+-#if defined (__WIN32__) || defined (__OPENNT) || !defined (HAVE_GRP_H)
++  /* The a-Shell WASI account API provides group lookups, but no enumeration. */
++#if defined (__WIN32__) || defined (__OPENNT) || !defined (HAVE_GRP_H) || defined (__wasi__)
+   return ((char *)NULL);
+ #else
+   static char *gname = (char *)NULL;
+--- a/lib/readline/rlwinsize.h
++++ b/lib/readline/rlwinsize.h
+@@ -55,5 +55,8 @@
+ #  define tcflow(fd, action)	ioctl(fd, TCXONC, action)
+ #endif
+-
++
++/* Keep the prototypes valid when the platform has no winsize definition. */
++struct winsize;
++
+ extern int _rl_tcgetwinsize (int, struct winsize *);
+ extern void _rl_tcsetwinsize (int, struct winsize *);
+--- a/lib/readline/terminal.c
++++ b/lib/readline/terminal.c
+@@ -105,7 +105,7 @@
+-/* Systems for which PC/BC/UP are defined in the curses library and need an
+-   extern definition here. */
++/* PC/BC/UP come from the terminal library on these systems. WASI links
++   Bash's bundled termcap, which also defines all three. */
+ #if !defined (__linux__) && !defined (__gnu_hurd__) && !defined (NCURSES_VERSION)
+-#  if defined (__EMX__) || defined (NEED_EXTERN_PC)
++#  if defined (__EMX__) || defined (NEED_EXTERN_PC) || defined (__wasi__)
+ extern
+-#  endif /* __EMX__ || NEED_EXTERN_PC */
++#  endif
+ char PC, *BC, *UP;

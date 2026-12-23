@@ -1,0 +1,26 @@
+--- a/Src/init.c
++++ b/Src/init.c
+@@ -660,5 +660,5 @@
+ #define rdwrtty(fd)	1
+ #endif
+-	if (SHTTY == -1 && rdwrtty(0)) {
++	if (SHTTY == -1 && (rdwrtty(0) || isatty(2))) {
+ 	    SHTTY = movefd(dup(0));
+ 	}
+@@ -733,5 +733,14 @@
+ #endif
+
+-    /* Associate terminal file descriptor with a FILE pointer */
+-    shout = fdopen(SHTTY, "w");
++    /* The keyboard and display use separate streams. Keep an internal
++     * descriptor for ZLE even if the user later redirects stderr. */
++    if (isatty(2)) {
++        int display = movefd(dup(2));
++        shout = display < 0 ? NULL : fdopen(display, "w");
++        if (!shout) {
++            if (display >= 0) zclose(display);
++            shout = stderr;
++        }
++    } else
++        shout = fdopen(SHTTY, "w");
+ #ifdef _IOFBF

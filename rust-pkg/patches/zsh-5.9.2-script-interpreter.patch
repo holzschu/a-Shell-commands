@@ -1,0 +1,54 @@
+--- a/Src/exec.c
++++ b/Src/exec.c
+@@ -458,6 +458,28 @@
+
+ /* execve after handling $_ and #! */
+
++/* The process host admits native commands through their bundle paths. */
++static void
++exec_script_interpreter(const char *path, char **argv, char **envp)
++{
++    execve(path, argv, envp);
++#ifdef __wasi__
++    if (errno == ENOENT && !strcmp(path, "/bin/sh")) {
++        const char *appdir = getenv("APPDIR");
++        char bundled_sh[PATH_MAX];
++
++        if (appdir && *appdir == '/' &&
++            snprintf(bundled_sh, sizeof(bundled_sh), "%s/bin/sh", appdir) <
++            (int)sizeof(bundled_sh)) {
++            char *argv0 = argv[0];
++            argv[0] = bundled_sh;
++            execve(bundled_sh, argv, envp);
++            argv[0] = argv0;
++        }
++    }
++#endif
++}
++
+ #define POUNDBANGLIMIT 128
+
+ /**/
+@@ -539,11 +561,11 @@
+ 			    argv[-2] = ptr2;
+ 			    argv[-1] = ptr + 1;
+ 			    winch_unblock();
+-			    execve(ptr2, argv - 2, newenvp);
++			    exec_script_interpreter(ptr2, argv - 2, newenvp);
+ 			} else {
+ 			    argv[-1] = ptr2;
+ 			    winch_unblock();
+-			    execve(ptr2, argv - 1, newenvp);
++			    exec_script_interpreter(ptr2, argv - 1, newenvp);
+ 			}
+ 		    }
+ 		} else if (eno == ENOEXEC) {
+@@ -585,7 +607,7 @@
+ 			}
+ 			*--args = "sh";
+ 			winch_unblock();
+-			execve("/bin/sh", args, newenvp);
++			exec_script_interpreter("/bin/sh", args, newenvp);
+ 		    }
+ 		}
+ 	    } else
