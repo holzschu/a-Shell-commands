@@ -22,7 +22,7 @@ else
 	# iOS 18 to 27: to be sure, we run with wasmkit
 cat << 'EOF' > ~/Documents/bin/$packagename
 #!/bin/sh
-wasmkit $HOME/Documents/bin/glow.wasm "$@"
+exec wasmkit "$HOME/Documents/bin/glow.wasm" "$@"
 EOF
 fi 
 
