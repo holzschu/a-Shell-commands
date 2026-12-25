@@ -60,10 +60,11 @@ tar -xf "$ncurses_archive" -C "$work"
 source="$work/zsh-$zsh_version"
 term_source="$work/ncurses-$ncurses_version"
 patches=("$recipe/patches/zsh-5.9.2-split-tty.patch" "$recipe/patches/zsh-5.9.2-script-interpreter.patch"
-  "$recipe/patches/zsh-5.9.2-installed-command.patch")
+  "$recipe/patches/zsh-5.9.2-installed-command.patch" "$recipe/patches/zsh-5.9.2-bookmarks.patch")
 for source_patch in "${patches[@]}"; do
   patch -d "$source" -p1 < "$source_patch"
 done
+cp "$recipe/zsh-bookmarks.zsh" "$source/Src/ashell-bookmarks.zsh"
 
 [[ $overlay_commit == "$(<"$recipe/process-overlay-version")" ]]
 export ASHELL_SOURCE
@@ -136,7 +137,7 @@ cp "${patches[@]}" "$catalog/sources/patches/"
 git -c tar.umask=0002 -C "$ASHELL_SOURCE" archive --format=tar "$overlay_commit" LICENSE wasm-process > "$catalog/sources/ashell-overlay.tar"
 tar -xOf "$catalog/sources/ashell-overlay.tar" LICENSE > "$share/LICENSE.ashell"
 cp "$share/"{LICENCE.zsh,COPYING.ncurses,LICENSE.ashell,GPL-2.0.txt} "$catalog/sources/"
-cp "$recipe/"{zsh.sh,zsh-launcher.sh,wasi-env.sh,permissions.c,root.c,process-overlay-version} "$catalog/sources/"
+cp "$recipe/"{zsh.sh,zsh-launcher.sh,zsh-bookmarks.zsh,wasi-env.sh,permissions.c,root.c,process-overlay-version} "$catalog/sources/"
 launcher_sha=$(shasum -a 256 "$recipe/zsh-launcher.sh" | awk '{print $1}')
 jq -n --arg version "$zsh_version" --arg url "$zsh_url" --arg sha "$zsh_sha" \
   --arg nversion "$ncurses_version" --arg nurl "$ncurses_url" --arg nsha "$ncurses_sha" --arg overlay "$overlay_commit" \
