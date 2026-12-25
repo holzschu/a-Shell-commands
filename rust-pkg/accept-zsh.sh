@@ -49,6 +49,9 @@ resumed' 'trap '\''print -r -- handled'\'' USR1; kill -USR1 $$; print -r -- resu
 # The a-Shell sh command dispatches native commands. Dash supplies shell builtins.
 check exec 23 'replaced' 'exec dash -c '\''printf "replaced\n"; exit 23'\''; print -r -- unreachable' "$@" || failed=1
 if [ "$#" -eq 2 ]; then
+    printf '%s\n' '#!/bin/sh' 'echo "wrapper:$1"' > wrapper
+    chmod +x wrapper
+    check wrapper 0 'wrapper:ok' './wrapper ok' "$@" || failed=1
     cp "$2" probe.wasm3
     chmod +x probe.wasm3
     mkdir later
