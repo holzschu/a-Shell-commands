@@ -45,6 +45,7 @@ printf '%s  %s\n' "$source_digest" "$archive" | shasum -a 256 -c
 tar -xzf "$archive" -C "$run"
 source="$run/bash-$version"
 patches=("$recipe_dir/patches/bash-$version-registered-command.patch"
+  "$recipe_dir/patches/bash-$version-installed-command.patch"
   "$recipe_dir/patches/bash-$version-wasi-readline.patch")
 for source_patch in "${patches[@]}"; do
   patch -d "$source" -p1 < "$source_patch"

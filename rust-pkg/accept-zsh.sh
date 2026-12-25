@@ -48,5 +48,13 @@ check trap 0 'handled
 resumed' 'trap '\''print -r -- handled'\'' USR1; kill -USR1 $$; print -r -- resumed' "$@" || failed=1
 # The a-Shell sh command dispatches native commands. Dash supplies shell builtins.
 check exec 23 'replaced' 'exec dash -c '\''printf "replaced\n"; exit 23'\''; print -r -- unreachable' "$@" || failed=1
+if [ "$#" -eq 2 ]; then
+    cp "$2" probe.wasm3
+    chmod +x probe.wasm3
+    mkdir later
+    : > later/probe
+    chmod +x later/probe
+    check installed 0 'installed:ok' 'PATH=$PWD:$PWD/later; probe -f -c "print -r -- installed:ok"' "$@" || failed=1
+fi
 printf '%s\n' "$failed" > result
 exit "$failed"

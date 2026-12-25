@@ -1,0 +1,31 @@
+--- a/findcmd.c
++++ b/findcmd.c
+@@ -591,6 +591,28 @@
+   full_path = sh_makepath (xpath, name, 0);
+ 
+   status = file_status (full_path);
++#ifdef __wasi__
++  /* pkg installs name.wasm3. Resolve it in this PATH element before
++     looking for a later executable or a registered bundle command. */
++  if (status == 0 && errno == ENOENT && (flags & (FS_EXEC_ONLY|FS_EXEC_PREFERRED))
++      && (flags & (FS_EXISTS|FS_READABLE)) == 0 && exec_name_should_ignore (full_path) == 0)
++    {
++      char *image = xmalloc (strlen (full_path) + sizeof (".wasm3"));
++      int image_status;
++
++      strcpy (image, full_path);
++      strcat (image, ".wasm3");
++      image_status = file_status (image);
++      if (image_status & FS_EXECABLE)
++        {
++          free (full_path);
++          full_path = image;
++          status = image_status;
++        }
++      else
++        free (image);
++    }
++#endif
+ 
+   if (xpath != path)
+     free (xpath);
