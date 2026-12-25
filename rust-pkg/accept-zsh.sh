@@ -48,7 +48,7 @@ check trap 0 'handled
 resumed' 'trap '\''print -r -- handled'\'' USR1; kill -USR1 $$; print -r -- resumed' "$@" || failed=1
 # The a-Shell sh command dispatches native commands. Dash supplies shell builtins.
 check exec 23 'replaced' 'exec dash -c '\''printf "replaced\n"; exit 23'\''; print -r -- unreachable' "$@" || failed=1
-if [ "$#" -eq 2 ]; then
+if [ "$#" -eq 2 ] && { [ "${1##*/}" = wasm ] || [ "${1##*/}" = wasmkit ]; }; then
     printf '%s\n' '#!/bin/sh' 'echo "wrapper:$1"' > wrapper
     chmod +x wrapper
     check wrapper 0 'wrapper:ok' './wrapper ok' "$@" || failed=1

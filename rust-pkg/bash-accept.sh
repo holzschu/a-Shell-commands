@@ -25,7 +25,11 @@ parent:one'
   check interrupt 81 'trap:INT'
   check terminate 82 'trap:TERM'
   check exec 0 'exec:ok'
-  if [ -f probe.wasm3 ]; then check installed 0 'installed:ok'; fi
+  case "$(cat invocation.status)" in
+    1) ;; # Native control
+    2) check installed 0 'installed:ok' ;;
+    *) echo 'Missing or invalid invocation.status' >&2; exit 1 ;;
+  esac
   check registered 0 'registered:ok'
   check registered_shlvl 0 '6'
   check missing_shlvl 37 'hook:000'
@@ -40,6 +44,7 @@ case "$#" in
   2) exec_image=$2 ;;
   *) exit 2 ;;
 esac
+printf '%s\n' "$#" > invocation.status
 run() {
   name=$1
   shift
