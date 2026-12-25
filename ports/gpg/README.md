@@ -39,9 +39,32 @@ For a standalone module, replace `gpg` with `wasmkit /path/to/gpg.wasm`. If an e
 
 ## Test symmetric encryption
 
-Listing an empty keyring can work without an agent. For `gpg -c`, the client starts a Worker for `gpg-agent --server`. If you copied the modules by hand, give `--agent-program` the absolute path to the matching agent. Putting it next to the client does not install it. With the packages installed by `pkg`, omit `--agent-program` and its argument.
+Listing an empty keyring can work without an agent. For `gpg -c`, the client starts a Worker for `gpg-agent --server`. Interactive use also needs a free Worker for Pinentry.
 
-For a manual installation without the package directory, the default paths are `$HOME/Documents/bin/gpg-agent.wasm3` and `$HOME/Documents/bin/pinentry-tty.wasm3`. The client opens the module directly. Editing a shell script named `gpg-agent` has no effect on that lookup. The client and agent use pipes for the Assuan protocol and pass a separate terminal descriptor to the helper. Interactive prompts require a host that preserves terminal attributes for inherited descriptors and honors disabled echo. The helper refuses redirected input or stderr and ignores paths supplied through the Assuan ttyname option.
+### Copy a local build by hand
+
+Use a fresh manual installation, separate from a `pkg` installation. Copy these three files from the same build into a-Shell, keeping the directory layout:
+
+```text
+catalog/gpg.wasm                     -> ~/Documents/gpg.wasm
+catalog/share/gpg/gpg-agent.wasm     -> ~/Documents/share/gpg/gpg-agent.wasm
+catalog/share/gpg/pinentry-tty.wasm  -> ~/Documents/share/gpg/pinentry-tty.wasm
+```
+
+With older builds the two helpers are at the top level of the catalog. Copy them to the same destinations above. If you already use `pkg`, update the package instead of replacing its files.
+
+Only the client needs a launcher. For example, `~/Documents/bin/gpg` can contain:
+
+```sh
+#!/bin/sh
+exec wasmkit "$HOME/Documents/gpg.wasm" "$@"
+```
+
+Keep your existing `GNUPGHOME` setting if you use a custom keyring. It does not select the agent. The client opens the agent module directly, so scripts named `gpg-agent` or `pinentry` in `bin` have no effect. The client never searches the current directory or `PATH` for helpers.
+
+If `Documents/share/gpg` is absent, older standalone installs use `$HOME/Documents/bin/gpg-agent.wasm3` and `$HOME/Documents/bin/pinentry-tty.wasm3`. An incomplete `share/gpg` never falls back to those files. An explicit `--agent-program` selects a different agent and bypasses the package's Pinentry selection.
+
+The client and agent use pipes for the Assuan protocol and pass a separate terminal descriptor to the helper. Interactive prompts require a host that preserves terminal attributes for inherited descriptors and honors disabled echo. The helper refuses redirected input or stderr and ignores paths supplied through the Assuan ttyname option.
 
 In a fresh test directory with the client installed, run `sh /path/to/test-interactive.sh` or use the following commands with a disposable file and a public test phrase. Check that the phrase stays hidden, normal input returns and the two hashes match.
 

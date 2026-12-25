@@ -11,7 +11,7 @@
  ***
 --- a/g10/call-agent.c
 +++ b/g10/call-agent.c
-@@ -246,14 +246,46 @@
+@@ -246,14 +246,63 @@
      rc = 0;
    else
      {
@@ -47,7 +47,24 @@
 +                             "--disable-scdaemon", "--server",
 +                             pinentry ? "--pinentry-program" : NULL, pinentry, NULL };
 +      assuan_fd_t keep[] = { 2, ASSUAN_INVALID_FD };
-+      rc = opt.autostart && path && strchr (path, '/') ? assuan_new (&agent_ctx) : gpg_error (GPG_ERR_NO_AGENT);
++      if (!opt.autostart || !path || !strchr (path, '/'))
++        rc = gpg_error (GPG_ERR_NO_AGENT);
++      else if (agent && access (agent, F_OK) && errno == ENOENT)
++        {
++          /* A failed child exec otherwise looks like a broken pipe.  */
++          static int shown;
++          rc = gpg_error_from_syserror ();
++          if (!shown)
++            {
++              shown = 1;
++              log_info ("missing %s; copy the matching share/gpg directory"
++                        " into Documents or install the gpg package\n",
++                        pinentry ? "Documents/share/gpg/gpg-agent.wasm"
++                                 : "Documents/bin/gpg-agent.wasm3");
++            }
++        }
++      else
++        rc = assuan_new (&agent_ctx);
 +      if (!rc)
 +        {
 +          /* Only this connection may establish the terminal for Pinentry. */
@@ -66,7 +83,7 @@
        if (!opt.autostart && gpg_err_code (rc) == GPG_ERR_NO_AGENT)
          {
            static int shown;
-@@ -3465,3 +3497,11 @@
+@@ -3465,3 +3514,11 @@
    err = get_assuan_server_version (agent_ctx, 0, r_version);
    return err;
  }
