@@ -59,7 +59,8 @@ tar -xf "$zsh_archive" -C "$work"
 tar -xf "$ncurses_archive" -C "$work"
 source="$work/zsh-$zsh_version"
 term_source="$work/ncurses-$ncurses_version"
-patches=("$recipe/patches/zsh-5.9.2-split-tty.patch" "$recipe/patches/zsh-5.9.2-script-interpreter.patch")
+patches=("$recipe/patches/zsh-5.9.2-split-tty.patch" "$recipe/patches/zsh-5.9.2-script-interpreter.patch"
+  "$recipe/patches/zsh-5.9.2-installed-command.patch")
 for source_patch in "${patches[@]}"; do
   patch -d "$source" -p1 < "$source_patch"
 done

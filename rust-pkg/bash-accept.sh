@@ -25,6 +25,11 @@ parent:one'
   check interrupt 81 'trap:INT'
   check terminate 82 'trap:TERM'
   check exec 0 'exec:ok'
+  case "$(cat invocation.status)" in
+    1) ;; # Native control
+    2) check installed 0 'installed:ok' ;;
+    *) echo 'Missing or invalid invocation.status' >&2; exit 1 ;;
+  esac
   check registered 0 'registered:ok'
   check registered_shlvl 0 '6'
   check missing_shlvl 37 'hook:000'
@@ -39,6 +44,7 @@ case "$#" in
   2) exec_image=$2 ;;
   *) exit 2 ;;
 esac
+printf '%s\n' "$#" > invocation.status
 run() {
   name=$1
   shift
@@ -52,6 +58,14 @@ run substitution "$@" -c 'v=$(printf one); printf "substitution:%s\n" "$v"'
 run pipeline "$@" -c 'set -o pipefail; printf "one\n" | { IFS= read -r v && printf "%s:two\n" "$v"; } | { IFS= read -r v && printf "%s:three\n" "$v"; }'
 run background "$@" -c '(exit 37) & p=$!; [[ $p =~ ^[1-9][0-9]*$ && $p != $$ ]] || exit 1; wait "$p"; printf "background:%s\n" "$?"'
 run exec "$@" -c 'exec "$1" -c "echo exec:ok"; printf "exec returned\n"; exit 1' _ "$exec_image"
+if [ "$#" -eq 2 ]; then
+  cp "$exec_image" probe.wasm3
+  chmod +x probe.wasm3
+  mkdir later
+  : > later/probe
+  chmod +x later/probe
+  run installed "$@" -c 'PATH=$PWD:$PWD/later; probe -c "echo installed:ok"'
+fi
 run registered "$@" -c '
   [[ -n ${APPDIR-} ]] || exit 98
   PATH=$APPDIR/bin

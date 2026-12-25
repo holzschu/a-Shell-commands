@@ -10,7 +10,7 @@
 +{
 +    execve(path, argv, envp);
 +#ifdef __wasi__
-+    if (errno == ENOENT && !strcmp(path, "/bin/sh")) {
++    if ((errno == ENOENT || errno == ENOEXEC) && !strcmp(path, "/bin/sh")) {
 +        const char *appdir = getenv("APPDIR");
 +        char bundled_sh[PATH_MAX];
 +
