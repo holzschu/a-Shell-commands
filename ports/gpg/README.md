@@ -1,6 +1,6 @@
 # Offline GnuPG for a-Shell
 
-Build three optional Wasm packages. GnuPG 2.5.24 and its agent use the shared [fork build](../../rust-pkg/README.md#build-a-c-command-that-forks). The app needs a process-enabled WasmKit with indexed fork, executable lookup and image replacement. Pinentry 1.3.3 uses the spawn profile because it never forks. All three commands stay outside the app.
+Install GnuPG and both helpers with one optional Wasm package. GnuPG 2.5.24 and its agent use the shared [fork build](../../rust-pkg/README.md#build-a-c-command-that-forks). The app needs a process-enabled WasmKit with indexed fork, executable lookup and image replacement. Pinentry 1.3.3 uses the spawn profile because it never forks. All three commands stay outside the app.
 
 ## Build a private catalog
 
@@ -18,13 +18,13 @@ To rebuild from a downloaded catalog, change into its `sources` directory. Follo
 The cache holds verified archives and a fresh work directory per build. Choose a new catalog directory on each run. All three images must validate and have no socket imports. The client and agent must import process_fork. The terminal helper must import process_tty and omit process_fork. Compare their SHA-256 digests between builds. Keep the complete catalog together, including `sources/`. Use a trusted HTTPS server and set `PKG_SERVER` to its root in a-Shell.
 
 ```sh
-pkg install pinentry-tty
-pkg install gpg-agent
 pkg install gpg
 gpg --version
 ```
 
-The shared installer verifies each image by digest and installs it under `$HOME/Documents/bin` with the WasmKit suffix `.wasm3`. The client starts the installed helper with `--server` through fork and exec. It exchanges Assuan messages over pipes and closes the session on exit. The helper is single-threaded. It does not listen on a socket. The client never searches the current directory or PATH for the agent. A caller can still specify a path with `--agent-program`.
+The installer checks the SHA-256 digests of the client and the helper archive. It installs the client in `$HOME/Documents/bin` and both helpers in `$HOME/Documents/share/gpg`. The launcher runs `exec wasmkit` with the original arguments. The client starts the matching agent with `--server` and passes it the absolute path to Pinentry. A stale standalone agent can otherwise fail with `do_getpin: error spawning thread` before Pinentry shows a prompt.
+
+The catalog still includes standalone helpers. To upgrade a previous pkg installation, remove the old client with `pkg remove gpg` before installing the new one. The keyring lives outside the package. Move any hand-written launcher out of the way first. The installer refuses to overwrite it.
 
 ## First run in a-Shell
 
@@ -41,15 +41,15 @@ For a standalone module, replace `gpg` with `wasmkit /path/to/gpg.wasm`. If an e
 
 Listing an empty keyring can work without an agent. For `gpg -c`, the client starts a Worker for `gpg-agent --server`. If you copied the modules by hand, give `--agent-program` the absolute path to the matching agent. Putting it next to the client does not install it. With the packages installed by `pkg`, omit `--agent-program` and its argument.
 
-The agent looks for `$HOME/Documents/bin/pinentry-tty.wasm3`. The client and agent use pipes for the Assuan protocol and pass a separate terminal descriptor to the helper. Interactive prompts require a host that preserves terminal attributes for inherited descriptors and honors disabled echo. The helper refuses redirected input or stderr and ignores paths supplied through the Assuan ttyname option.
+For a manual installation without the package directory, the default paths are `$HOME/Documents/bin/gpg-agent.wasm3` and `$HOME/Documents/bin/pinentry-tty.wasm3`. The client opens the module directly. Editing a shell script named `gpg-agent` has no effect on that lookup. The client and agent use pipes for the Assuan protocol and pass a separate terminal descriptor to the helper. Interactive prompts require a host that preserves terminal attributes for inherited descriptors and honors disabled echo. The helper refuses redirected input or stderr and ignores paths supplied through the Assuan ttyname option.
 
-In a fresh test directory with the packages installed, use a disposable file and a public test phrase. Check that the phrase does not appear on screen and that normal input returns afterwards.
+In a fresh test directory with the client installed, run `sh /path/to/test-interactive.sh` or use the following commands with a disposable file and a public test phrase. Check that the phrase stays hidden, normal input returns and the two hashes match.
 
 ```sh
 mkdir -m 700 keys &&
 gpg --no-options --homedir keys -c myFile.md &&
 gpg --no-options --homedir keys -o recovered -d myFile.md.gpg &&
-cmp myFile.md recovered
+sha256 myFile.md recovered
 ```
 
 For a separate headless check, use a fresh directory with the client, agent and a disposable file named `myFile.md`. Loopback mode supplies a public test string on standard input and bypasses the terminal helper.
@@ -68,7 +68,7 @@ For `IPC connect call failed`, check the agent path and whether the app can star
 
 Use an isolated keyring. No GUI pinentry, dirmngr, keyserver, smartcard, daemon or compressed packet support is included. The agent uses `ashell_v1.process_chmod_at` to restrict its private key directory. This needs a host with confined permission changes and iOS 26 or newer. The a-Shell recipe enforces owner-only mode `0700` on existing `private-keys-v1.d` directories. The test starts that directory at `0755` and checks for `0700` from outside the guest. It also checks a separate empty GnuPG home with `gpg --list-keys --no-autostart`. Mode `0700` produces no unsafe-permissions or ownership warning. Mode `0755` produces an unsafe-permissions warning while ownership remains valid. The current build cannot lock key material in memory. Keep real keys out of test runs.
 
-Run `bash ports/gpg/test.sh "$HOME/Documents/bin/gpg"` from a writable directory with Bash, OpenSSL and Perl available. The test uses disposable keyrings and exercises key generation, transfer, signing, tamper detection, encryption, decryption and passphrase handling. Remove the commands with `pkg remove gpg`, `pkg remove gpg-agent` and `pkg remove pinentry-tty`. Keyrings are outside the packages.
+Run `bash ports/gpg/test.sh "$HOME/Documents/bin/gpg"` from a writable directory with Bash, OpenSSL and Perl available. The test uses disposable keyrings and exercises key generation, transfer, signing, tamper detection, encryption, decryption and passphrase handling. Remove the client and its private helpers with `pkg remove gpg`. Separately installed commands have their own receipts. Keyrings are outside the packages.
 
 For a key-free check on the macOS WasmKitCommand test host, run the focused test with the headless Runner that maps the `cwd` subdirectory to the guest root.
 

@@ -130,7 +130,7 @@ while read -r sha name; do
     cp "$src"/COPYING* "$sources/$src/"
 done < "$here/checksums"
 (cd "$sources" && shasum -c -a 256 "$here/checksums")
-cp "$here"/{README.md,build.sh,checksums,gnupg.patch,libassuan.patch,pinentry.patch,objects.mk,shim.c,test.sh,test-homedir.sh,test-pinentry.sh} "$sources/ports/gpg/"
+cp "$here"/{README.md,build.sh,checksums,gnupg.patch,libassuan.patch,pinentry.patch,objects.mk,shim.c,test.sh,test-homedir.sh,test-pinentry.sh,test-interactive.sh} "$sources/ports/gpg/"
 cp "$here/include/"{__struct_sockaddr_un.h,pinentry-input.h} "$sources/ports/gpg/include/"
 cp "$here/include/sys/socket.h" "$sources/ports/gpg/include/sys/"
 cp "$pkg"/{README.md,build.py,build-fork.sh,wasi-env.sh,permissions.c,root.c,process-overlay-version,rust-toolchain-version} "$sources/rust-pkg/"
@@ -143,7 +143,13 @@ jq -n --arg overlay "$pin" --arg overlay_url "https://github.com/holzschu/a-shel
 jq '.source = "Pinentry" | .version = "1.3.3"' "$sources/provenance.json" > "$sources/pinentry.json"
 uv run "$pkg/build.py" pack-wasm "$out/pinentry-tty.wasm" --name pinentry-tty \
     --source "$out" --provenance "$sources/pinentry.json"
-for cmd in gpg-agent gpg; do
-    uv run "$pkg/build.py" pack-wasm "$out/$cmd.wasm" --name "$cmd" \
-        --source "$out" --provenance "$sources/provenance.json"
-done
+uv run "$pkg/build.py" pack-wasm "$out/gpg-agent.wasm" --name gpg-agent \
+    --source "$out" --provenance "$sources/provenance.json"
+
+# The interactive client and its two helpers must come from the same build.
+mkdir helpers
+cp "$out/gpg-agent.wasm" "$out/pinentry-tty.wasm" helpers/
+printf '%s\n' '#!/bin/sh' 'exec wasmkit "$HOME/Documents/bin/gpg.wasm3" "$@"' > gpg-launcher
+uv run "$pkg/build.py" pack-wasm "$out/gpg.wasm" --name gpg \
+    --data-tree "$root/helpers" --launcher "$root/gpg-launcher" \
+    --source "$out" --provenance "$sources/provenance.json"

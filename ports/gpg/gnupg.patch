@@ -11,7 +11,7 @@
  ***
 --- a/g10/call-agent.c
 +++ b/g10/call-agent.c
-@@ -246,14 +246,30 @@
+@@ -246,14 +246,46 @@
      rc = 0;
    else
      {
@@ -26,12 +26,26 @@
 +      /* Only use the installed helper by default. Never search the cwd
 +         or PATH for a program that handles private keys. */
 +      const char *home = getenv ("HOME");
++      char *agent = NULL, *pinentry = NULL;
 +      if (!opt.agent_program && home && *home == '/')
-+        opt.agent_program = make_filename (home, "Documents", "bin",
-+                                           "gpg-agent.wasm3", NULL);
-+      const char *path = opt.agent_program;
++        {
++          /* A packaged client owns both helpers. Never mix a partial
++             installation with older standalone commands in bin. */
++          char *dir = make_filename (home, "Documents", "share", "gpg", NULL);
++          if (access (dir, F_OK) && errno == ENOENT)
++            agent = make_filename (home, "Documents", "bin",
++                                               "gpg-agent.wasm3", NULL);
++          else
++            {
++              agent = make_filename (dir, "gpg-agent.wasm", NULL);
++              pinentry = make_filename (dir, "pinentry-tty.wasm", NULL);
++            }
++          xfree (dir);
++        }
++      const char *path = opt.agent_program ? opt.agent_program : agent;
 +      const char *args[] = { path, "--no-options", "--homedir", gnupg_homedir (),
-+                             "--disable-scdaemon", "--server", NULL };
++                             "--disable-scdaemon", "--server",
++                             pinentry ? "--pinentry-program" : NULL, pinentry, NULL };
 +      assuan_fd_t keep[] = { 2, ASSUAN_INVALID_FD };
 +      rc = opt.autostart && path && strchr (path, '/') ? assuan_new (&agent_ctx) : gpg_error (GPG_ERR_NO_AGENT);
 +      if (!rc)
@@ -47,10 +61,12 @@
 +              agent_ctx = NULL;
 +            }
 +        }
++      xfree (agent);
++      xfree (pinentry);
        if (!opt.autostart && gpg_err_code (rc) == GPG_ERR_NO_AGENT)
          {
            static int shown;
-@@ -3465,3 +3481,11 @@
+@@ -3465,3 +3497,11 @@
    err = get_assuan_server_version (agent_ctx, 0, r_version);
    return err;
  }
