@@ -53,6 +53,8 @@ catalog/share/gpg/pinentry-tty.wasm  -> ~/Documents/share/gpg/pinentry-tty.wasm
 
 With older builds the two helpers are at the top level of the catalog. Copy them to the same destinations above. If you already use `pkg`, update the package instead of replacing its files.
 
+You'll also need to set the executable bit for the auxiliary commands (`chmod +x  ~/Documents/share/gpg/gpg-agent.wasm`, `chmod +x ~/Documents/share/gpg/pinentry-tty.wasm`).
+
 Only the client needs a launcher. For example, `~/Documents/bin/gpg` can contain:
 
 ```sh

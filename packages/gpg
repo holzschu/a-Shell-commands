@@ -37,7 +37,9 @@ else
 	exit
 fi
 
-chmod +x ~/Documents/bin/$packagename
+chmod +x ~/documents/bin/$packagename
+chmod +x ~/documents/share/gpg/gpg-agent.wasm
+chmod +x ~/documents/share/gpg/pinentry-tty.wasm
 # No man pages for the time being:
 # curl -L https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man1/$packagename.1 -o ~/Library/man/man1/$packagename.1 --create-dirs --silent
 # refresh man database
