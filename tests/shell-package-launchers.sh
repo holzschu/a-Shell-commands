@@ -1,0 +1,144 @@
+#!/bin/sh
+# Run from the repository root. Only downloads and app commands are external.
+set -eu
+fixture=$(mktemp -d)
+trap 'rm -rf "${fixture:?}"' EXIT
+export HOME="$fixture" PATH="$fixture/tools:$PATH"
+mkdir "$fixture/tools"
+cat > "$fixture/tools/curl" <<'SH'
+#!/bin/sh
+set -eu
+if [ "${FAIL_RECEIPT:-0}" = 1 ]; then
+    case "$2" in */uninstall/bat) exit 1 ;; esac
+fi
+while [ "$1" != -o ]; do shift; done
+mkdir -p "$(dirname "$2")"
+if [ "${FAIL_DOWNLOAD:-0}" = 1 ]; then exit 1; fi
+printf 'module\n' > "$2"
+SH
+printf '%s\n' '#!/bin/sh' 'echo "$DARWIN"' > "$fixture/tools/uname"
+printf '%s\n' '#!/bin/sh' 'exit 0' > "$fixture/tools/mandocdb"
+cat > "$fixture/tools/wasmkit" <<'SH'
+#!/bin/sh
+set -eu
+test "$1" = "$HOME/Documents/bin/$NAME.wasm3"
+test "$#" = 3
+test "$2" = "two words"
+test "$3" = ""
+cat
+exit 23
+SH
+chmod +x "$fixture/tools/"*
+for name in rg bat; do
+    wrapper="$HOME/Documents/bin/$name"
+    DARWIN=24.0 sh "packages/$name"
+    test -x "$wrapper.wasm3"
+    test ! -e "$wrapper"
+    DARWIN=25.0 sh "packages/$name"
+    test -x "$wrapper"
+    if FAIL_DOWNLOAD=1 DARWIN=25.0 sh "packages/$name"; then exit 1; fi
+    test -x "$wrapper"
+    if [ "$name" = bat ]; then
+        rm "$wrapper"
+        DARWIN=25.0 sh packages/bat
+        test -x "$wrapper"
+    fi
+    if [ "$name" = bat ]; then cp "$wrapper" "$fixture/original"; fi
+    status=0
+    echo input | NAME="$name" "$wrapper" "two words" "" > "$fixture/result" || status=$?
+    test "$status" = 23
+    grep -Fxq input "$fixture/result"
+    sh "uninstall/$name"
+    test ! -e "$wrapper"
+    test ! -e "$wrapper.wasm3"
+done
+cat > "$fixture/tools/chmod" <<'SH'
+#!/bin/sh
+if [ "$1" = 755 ]; then exit 1; fi
+exec /bin/chmod "$@"
+SH
+/bin/chmod +x "$fixture/tools/chmod"
+if DARWIN=25.0 sh packages/bat; then exit 1; fi
+test ! -e "$HOME/Documents/bin/bat"
+rm "$fixture/tools/chmod"
+DARWIN=25.0 sh packages/bat
+test -x "$HOME/Documents/bin/bat"
+sh uninstall/bat
+cp "$fixture/original" "$HOME/Documents/bin/bat"
+DARWIN=25.0 sh packages/bat
+sh uninstall/bat
+cmp "$fixture/original" "$HOME/Documents/bin/bat"
+rm "$HOME/Documents/bin/bat"
+DARWIN=25.0 sh packages/bat
+cp "$fixture/original" "$fixture/replacement"
+mv "$fixture/replacement" "$HOME/Documents/bin/bat"
+sh uninstall/bat
+cmp "$fixture/original" "$HOME/Documents/bin/bat"
+echo keep > "$fixture/command"
+ln -s "$fixture" "$HOME/Documents/bin/rg"
+DARWIN=25.0 sh packages/rg
+grep -qx keep "$fixture/command"
+test -f "$HOME/Documents/bin/rg"
+rm "$HOME/Documents/bin/bat"
+cp "$fixture/original" "$HOME/Documents/bin/.bat-pkg-launcher"
+marker="$HOME/Documents/.pkg/.bat-launcher"
+rm -f "$HOME/Documents/.pkg/bat"
+echo private > "$marker"
+echo saved > "$HOME/Documents/bin/bat.wasm3"
+if DARWIN=25.0 sh packages/bat; then exit 1; fi
+grep -qx saved "$HOME/Documents/bin/bat.wasm3"
+grep -qx private "$marker"
+rm "$marker"
+cp "$fixture/original" "$HOME/Documents/bin/bat"
+DARWIN=25.0 sh packages/bat
+sh uninstall/bat
+cmp "$fixture/original" "$HOME/Documents/bin/.bat-pkg-launcher"
+rm "$HOME/Documents/bin/bat"
+DARWIN=25.0 sh packages/bat
+echo edited > "$HOME/Documents/bin/bat"
+sh uninstall/bat
+grep -qx edited "$HOME/Documents/bin/bat"
+rm "$HOME/Documents/bin/bat"
+DARWIN=25.0 sh packages/bat
+test -x "$HOME/Documents/bin/bat"
+echo >> "$HOME/Documents/bin/bat"
+sh uninstall/bat
+test -e "$HOME/Documents/bin/bat"
+rm "$HOME/Documents/bin/bat"
+DARWIN=25.0 sh packages/bat
+echo edited > "$HOME/Documents/bin/bat"
+rm "$HOME/Documents/bin/bat"
+sh uninstall/bat
+DARWIN=25.0 sh packages/bat
+test -x "$HOME/Documents/bin/bat"
+echo edited > "$HOME/Documents/bin/bat"
+echo replacement > "$fixture/other"
+mv "$fixture/other" "$HOME/Documents/bin/bat"
+sh uninstall/bat
+grep -qx replacement "$HOME/Documents/bin/bat"
+rm "$HOME/Documents/bin/bat"
+DARWIN=25.0 sh packages/bat
+test -x "$HOME/Documents/bin/bat"
+chmod 000 "$HOME/Documents/bin/bat"
+rm "$HOME/Documents/bin/bat"
+sh uninstall/bat
+DARWIN=25.0 sh packages/bat
+test -x "$HOME/Documents/bin/bat"
+chmod -x "$HOME/Documents/bin/bat"
+rm "$HOME/Documents/bin/bat"
+DARWIN=25.0 sh packages/bat
+test -x "$HOME/Documents/bin/bat"
+sh uninstall/bat
+rm -f "$HOME/Documents/.pkg/bat"
+if DARWIN=25.0 FAIL_RECEIPT=1 sh packages/bat; then exit 1; fi
+test ! -e "$HOME/Documents/bin/bat"
+test ! -e "$marker"
+DARWIN=25.0 sh packages/bat
+test -x "$HOME/Documents/bin/bat"
+chmod 000 "$HOME/Documents/bin/bat"
+rm "$HOME/Documents/bin/bat"
+DARWIN=25.0 sh packages/bat
+test -x "$HOME/Documents/bin/bat"
+printf '%s\n' '#!/bin/sh' 'exit 1' > "$fixture/tools/mandocdb"
+DARWIN=25.0 sh packages/bat
+test -x "$HOME/Documents/bin/bat"
