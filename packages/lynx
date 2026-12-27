@@ -23,11 +23,7 @@ rest=${APPVERSION#*.}
 minor=${rest%%.*}
 revision=${rest#*.}
 
-echo Major= $major
-echo Minor= $minor
-echo Revision= $revision
-
-if [ $major -ge 2 ] && [ $minor -ge 5 ] && [ $revision -ge 2]; then
+if [ $major -ge 2 ] && [ $minor -ge 5 ] && [ $revision -ge 2 ]; then
 # download command:
 curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename -o ~/Documents/bin/$packagename.wasm --create-dirs --silent
 cat << 'EOF' > ~/Documents/bin/$packagename
