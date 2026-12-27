@@ -25,7 +25,7 @@ revision=${rest#*.}
 
 if [ $major -ge 2 ] && [ $minor -ge 5 ] && [ $revision -ge 2 ]; then
 # download command:
-curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename -o ~/Documents/bin/$packagename.wasm --create-dirs --silent
+curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename.wasm -o ~/Documents/bin/$packagename.wasm --create-dirs --silent
 cat << 'EOF' > ~/Documents/bin/$packagename
 #!/bin/sh
 exec wasmkit "$HOME/Documents/bin/lynx.wasm" "$@"
