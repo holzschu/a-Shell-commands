@@ -9,6 +9,7 @@ cache=${1:?usage: build.sh SOURCE_CACHE NEW_OUTPUT_DIRECTORY}
 out=${2:?missing new output directory}
 sdk=${WASI_SDK_PATH:?set WASI_SDK_PATH to WASI SDK 34}
 # grep -Fxq '34' "$sdk/VERSION"
+command -v yat2m >/dev/null || { echo "Install yat2m from libgpg-error" >&2; exit 1; }
 mkdir -p "$cache"
 cache=$(cd "$cache" && pwd)
 mkdir "$out"
@@ -68,6 +69,14 @@ done
 export ac_cv_func_fork=yes ac_cv_func_sigprocmask=yes ac_cv_func_waitpid=yes
 configure gnupg-2.5.24 --disable-nls --disable-tests --disable-doc --disable-dirmngr --disable-gpgsm --disable-ldap --disable-gnutls --disable-ntbtls --disable-keyboxd --disable-scdaemon --disable-tpm2d --disable-bzip2 --disable-zip --disable-sqlite --disable-tofu
 src=gnupg-2.5.24
+# Use the host formatter, even when cross-compiling without the full manual.
+make -C "$src/doc" YAT2M="$(command -v yat2m)" gpg.1 gpg-agent.1
+mkdir -p "$out/man/man1"
+for page in gpg.1 gpg-agent.1; do
+    test -s "$src/doc/$page"
+    # Keep roff's escaped spaces without trailing whitespace in the catalog.
+    sed -E 's/[[:blank:]]+$/&\\\&/' "$src/doc/$page" > "$out/man/man1/$page"
+done
 make -C "$src/common" -f Makefile -f "$here/objects.mk" generated
 make -C "$src/common" -j4 libcommon.a libgpgrl.a
 make -C "$src/kbx" -j4 libkeybox.a
@@ -130,7 +139,7 @@ while read -r sha name; do
     cp "$src"/COPYING* "$sources/$src/"
 done < "$here/checksums"
 (cd "$sources" && shasum -c -a 256 "$here/checksums")
-cp "$here"/{README.md,build.sh,checksums,gnupg.patch,libassuan.patch,pinentry.patch,objects.mk,shim.c,test.sh,test-homedir.sh,test-pinentry.sh,test-interactive.sh,test-manual.sh} "$sources/ports/gpg/"
+cp "$here"/{README.md,build.sh,checksums,gnupg.patch,libassuan.patch,pinentry.patch,objects.mk,shim.c,test.sh,test-homedir.sh,test-pinentry.sh,test-interactive.sh,test-manual.sh,test-man-pages.sh} "$sources/ports/gpg/"
 cp "$here/include/"{__struct_sockaddr_un.h,pinentry-input.h} "$sources/ports/gpg/include/"
 cp "$here/include/sys/socket.h" "$sources/ports/gpg/include/sys/"
 cp "$pkg"/{README.md,build.py,build-fork.sh,wasi-env.sh,permissions.c,root.c,process-overlay-version,rust-toolchain-version} "$sources/rust-pkg/"

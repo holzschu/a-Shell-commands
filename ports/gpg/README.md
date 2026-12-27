@@ -4,7 +4,7 @@ Install GnuPG and both helpers with one optional Wasm package. GnuPG 2.5.24 and 
 
 ## Build a private catalog
 
-Use an Apple Silicon Mac with WASI SDK 34, Binaryen 133, wasm-tools, pkg-config, jq, uv and the Rust toolchain pinned in `rust-pkg/rust-toolchain-version`. Follow the linked setup to fetch the pinned overlay. Use absolute paths without spaces.
+Use an Apple Silicon Mac with `yat2m` from libgpg-error, WASI SDK 34, Binaryen 133, wasm-tools, pkg-config, jq, uv and the Rust toolchain pinned in `rust-pkg/rust-toolchain-version`. Follow the linked setup to fetch the pinned overlay. Use absolute paths without spaces.
 
 ```sh
 export WASI_SDK_PATH=/opt/wasi-sdk-34.0
@@ -12,6 +12,10 @@ export ASHELL_SOURCE="$PWD/process-overlay"
 work=$(mktemp -d)
 bash ports/gpg/build.sh "$work/cache" "$work/catalog"
 ```
+
+The build writes `gpg.1` and `gpg-agent.1` to `$work/catalog/man/man1`. Run `sh ports/gpg/test-man-pages.sh "$work/catalog"` with mandoc installed. Copy both files into the repository's `man/man1` when updating the public package. The public installer indexes them for `man gpg` and `man gpg-agent`. For a private catalog, copy them to `~/Library/man/man1` and run `mandocdb ~/Library/man` manually.
+
+These are the upstream GnuPG 2.5.24 manuals (GPL-3.0-or-later). The matching source archive and COPYING are in the catalog's `sources` directory. The manuals also describe features outside this offline port.
 
 To rebuild from a downloaded catalog, change into its `sources` directory. Follow the [overlay setup](../../rust-pkg/README.md#set-up-once) there. Set the same SDK and overlay variables, then run `bash ports/gpg/build.sh "$PWD" "$work/rebuilt"` with a fresh work directory. The first argument lets the builder verify and reuse the supplied source archives.
 
