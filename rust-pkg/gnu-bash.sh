@@ -44,7 +44,8 @@ fi
 printf '%s  %s\n' "$source_digest" "$archive" | shasum -a 256 -c
 tar -xzf "$archive" -C "$run"
 source="$run/bash-$version"
-patches=("$recipe_dir/patches/bash-$version-registered-command.patch"
+patches=("$recipe_dir/patches/bash-$version-bookmarks.patch"
+  "$recipe_dir/patches/bash-$version-registered-command.patch"
   "$recipe_dir/patches/bash-$version-installed-command.patch"
   "$recipe_dir/patches/bash-$version-wasi-readline.patch")
 for source_patch in "${patches[@]}"; do
@@ -101,7 +102,7 @@ for source_patch in "${patches[@]}"; do
 done
 diff -qr "$source" "$run/pristine/bash-$version"
 sources="$catalog/sources"
-cp "$archive" "$source/COPYING" "$recipe_dir/gnu-bash.sh" "$recipe_dir/wasi-main-envp.c" \
+cp "$archive" "$source/COPYING" "$recipe_dir/gnu-bash.sh" "$recipe_dir/bash-launcher.sh" "$recipe_dir/wasi-main-envp.c" \
   "$recipe_dir/"{build.py,wasi-env.sh,root.c,permissions.c,process-overlay-version,rust-toolchain-version} "$sources/"
 mkdir -p "$sources/fork-profile/src" "$sources/patches"
 cp "${patches[@]}" "$sources/patches/"
@@ -112,5 +113,5 @@ jq -n --arg version "$version" --arg source_url "$source_url" --arg archive_sha2
   --arg overlay_commit "$overlay_commit" --arg overlay_url "https://github.com/holzschu/a-shell/tree/$overlay_commit/wasm-process" \
   '{source:"GNU Bash",version:$version,source_url:$source_url,archive_sha256:$archive_sha256,overlay_commit:$overlay_commit,overlay_url:$overlay_url,wasi_sdk:34,binaryen:133,fork_profile:"standard-eh"}' \
   > "$run/provenance.json"
-uv run "$recipe_dir/build.py" pack-wasm "$run/bash.wasm" --name bash \
+uv run "$recipe_dir/build.py" pack-wasm "$run/bash.wasm" --name bash --launcher "$recipe_dir/bash-launcher.sh" \
   --source "$catalog" --provenance "$run/provenance.json"
