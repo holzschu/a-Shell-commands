@@ -40,10 +40,37 @@ fi
 chmod +x ~/Documents/bin/$packagename
 chmod +x ~/Documents/share/gpg/gpg-agent.wasm
 chmod +x ~/Documents/share/gpg/pinentry-tty.wasm
-# No man pages for the time being:
-# curl -L https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man1/$packagename.1 -o ~/Library/man/man1/$packagename.1 --create-dirs --silent
-# refresh man database
-# mandocdb ~/Library/man
 # download uninstall information:
-curl -L https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/uninstall/$packagename -o ~/Documents/.pkg/$packagename --create-dirs --silent
-
+curl -fL https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/uninstall/$packagename -o ~/Documents/.pkg/$packagename.download --create-dirs --silent || exit 1
+mv "$HOME/Documents/.pkg/$packagename.download" "$HOME/Documents/.pkg/$packagename" || exit 1
+manuals="$HOME/Library/man/man1"
+data="$HOME/Documents/share/gpg"
+mkdir -p "$manuals" || exit 1
+for page in gpg.1 gpg-agent.1; do
+    curl -fsSL "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man1/$page" -o "$data/$page.download" || exit 1
+done
+for page in gpg.1 gpg-agent.1; do
+    dest="$manuals/$page"
+    stamp="$data/$page.installed"
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+        owned=no
+        if [ -f "$dest" ] && [ ! -L "$dest" ] && [ -f "$stamp" ]; then
+            current=$(sha256 "$dest") || exit 1
+            previous=$(cat "$stamp") || exit 1
+            if [ -n "$previous" ] && [ "${current##* }" = "$previous" ]; then owned=yes; fi
+        fi
+        if [ "$owned" = no ]; then
+            echo "Keeping existing $page" >&2
+            rm -f "$data/$page.download" "$stamp" || exit 1
+            continue
+        fi
+    fi
+    digest=$(sha256 "$data/$page.download") || exit 1
+    printf '%s\n' "${digest##* }" > "$stamp.download" || exit 1
+    mv "$data/$page.download" "$dest" || exit 1
+    if ! mv "$stamp.download" "$stamp"; then
+        rm -f "$dest"
+        exit 1
+    fi
+done
+mandocdb "$HOME/Library/man"
