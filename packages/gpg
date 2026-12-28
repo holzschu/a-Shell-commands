@@ -30,6 +30,9 @@ curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/gpg-a
 curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/pinentry-tty.wasm -o ~/Documents/share/gpg/pinentry-tty.wasm --create-dirs --silent
 cat << 'EOF' > ~/Documents/bin/$packagename
 #!/bin/sh
+if [ -z "${GNUPGHOME+x}" ]; then
+    export GNUPGHOME="$HOME/Documents"
+fi
 exec wasmkit "$HOME/Documents/bin/gpg.wasm" "$@"
 EOF
 else
