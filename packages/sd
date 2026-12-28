@@ -7,7 +7,7 @@ launcher="$HOME/Documents/bin/$packagename"
 mkdir -p "$HOME/Documents/bin" || exit 1
 stage="$launcher.install.$$"
 mkdir "$stage" || exit 1
-trap 'rm -f "$stage/manual" "$stage/receipt" "$stage/module" "$stage/command"; rmdir "$stage"' EXIT
+trap 'rm -f "$stage/template" "$stage/manual" "$stage/receipt" "$stage/module" "$stage/command"; rmdir "$stage"' EXIT
 curl -fL "https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename.wasm3" -o "$stage/module" --silent || exit 1
 chmod +x "$stage/module" || exit 1
 [ ! -d "$launcher.wasm3" ] || exit 1
@@ -22,21 +22,37 @@ exec wasmkit "$HOME/Documents/bin/sd.wasm3" "$@"
 EOF
     chmod 755 "$stage/command" || exit 1
 fi
-# Leave a usable uninstall receipt even if the manual download fails.
+# Stage the manual too, so curl never writes through an existing symlink.
+manual="$HOME/Library/man/man1/$packagename.1"
+mkdir -p "$HOME/Library/man/man1" || exit 1
+[ ! -d "$manual" ] || exit 1
+curl -fL "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man1/$packagename.1" -o "$stage/manual" --silent || exit 1
 receipt="$HOME/Documents/.pkg/$packagename"
 mkdir -p "$HOME/Documents/.pkg" || exit 1
 [ ! -d "$receipt" ] || exit 1
-curl -fL "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/uninstall/$packagename" -o "$stage/receipt" --silent || exit 1
-[ -s "$stage/receipt" ] || exit 1
-mv -f "$stage/receipt" "$receipt" || exit 1
-mv -f "$stage/module" "$launcher.wasm3" || exit 1
+curl -fL "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/uninstall/$packagename" -o "$stage/template" --silent || exit 1
+grep -qx 'sd_link=0' "$stage/template" || exit 1
+
+# Only the installed receipt identifies the package link. Don't scan for
+# similarly named files when removing a user-supplied command.
+n=0
 if [ -f "$stage/command" ]; then
-    # An edited launcher may have been deleted without uninstall. Leave
-    # orphaned links alone rather than guessing ownership from their bytes.
     n=1
     while [ -e "$HOME/Documents/.pkg/.sd-launcher.$n" ] || [ -L "$HOME/Documents/.pkg/.sd-launcher.$n" ]; do
         n=$((n + 1))
     done
+elif [ -f "$receipt" ] && [ ! -L "$receipt" ]; then
+    previous=$(sed -n 's/^sd_link=//p' "$receipt") || exit 1
+    case "$previous" in
+        ''|*[!0-9]*) ;;
+        *) n=$previous ;;
+    esac
+fi
+sed "s/^sd_link=0$/sd_link=$n/" "$stage/template" > "$stage/receipt" || exit 1
+mv -f "$stage/manual" "$manual" || exit 1
+mv -f "$stage/module" "$launcher.wasm3" || exit 1
+mv -f "$stage/receipt" "$receipt" || exit 1
+if [ -f "$stage/command" ]; then
     marker="$HOME/Documents/.pkg/.sd-launcher.$n"
     ln "$stage/command" "$marker" || exit 1
     if ! ln "$marker" "$launcher"; then
@@ -44,11 +60,4 @@ if [ -f "$stage/command" ]; then
         exit 1
     fi
 fi
-# Stage the manual too, so curl never writes through an existing symlink.
-manual="$HOME/Library/man/man1/$packagename.1"
-mkdir -p "$HOME/Library/man/man1" || exit 1
-[ ! -d "$manual" ] || exit 1
-curl -fL "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man1/$packagename.1" -o "$stage/manual" --silent || exit 1
-mv -f "$stage/manual" "$manual" || exit 1
-# refresh man database
 mandocdb ~/Library/man || :
