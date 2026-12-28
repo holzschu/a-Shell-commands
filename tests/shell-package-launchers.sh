@@ -29,7 +29,7 @@ cat
 exit 23
 SH
 chmod +x "$fixture/tools/"*
-for name in rg bat; do
+for name in rg bat sd; do
     wrapper="$HOME/Documents/bin/$name"
     DARWIN=24.0 sh "packages/$name"
     test -x "$wrapper.wasm3"
@@ -38,9 +38,9 @@ for name in rg bat; do
     test -x "$wrapper"
     if FAIL_DOWNLOAD=1 DARWIN=25.0 sh "packages/$name"; then exit 1; fi
     test -x "$wrapper"
-    if [ "$name" = bat ]; then
+    if [ "$name" != rg ]; then
         rm "$wrapper"
-        DARWIN=25.0 sh packages/bat
+        DARWIN=25.0 sh "packages/$name"
         test -x "$wrapper"
     fi
     if [ "$name" = bat ]; then cp "$wrapper" "$fixture/original"; fi
@@ -51,6 +51,13 @@ for name in rg bat; do
     sh "uninstall/$name"
     test ! -e "$wrapper"
     test ! -e "$wrapper.wasm3"
+    if [ "$name" != rg ]; then
+        echo custom > "$wrapper"
+        DARWIN=25.0 sh "packages/$name"
+        sh "uninstall/$name"
+        grep -qx custom "$wrapper"
+        rm "$wrapper"
+    fi
 done
 cat > "$fixture/tools/chmod" <<'SH'
 #!/bin/sh
