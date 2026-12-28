@@ -166,14 +166,26 @@ DARWIN=25.0 sh packages/sd
 grep -qx keep "$fixture/manual"
 sh uninstall/sd
 
-# An old receipt alone doesn't establish ownership of a hidden launcher.
-marker="$HOME/Documents/.pkg/.sd-launcher"
-echo private > "$marker"
-DARWIN=24.0 sh packages/sd
-if DARWIN=25.0 sh packages/sd; then exit 1; fi
-grep -qx private "$marker"
+# Editing and deleting the launcher without uninstall must be repairable.
+DARWIN=25.0 sh packages/sd
+echo changed > "$HOME/Documents/bin/sd"
+rm "$HOME/Documents/bin/sd"
+DARWIN=25.0 sh packages/sd
+test -x "$HOME/Documents/bin/sd"
+sh uninstall/sd
+test ! -e "$HOME/Documents/bin/sd"
+
+# A byte-identical marker beside a custom command doesn't prove ownership.
+marker="$HOME/Documents/.pkg/.sd-launcher.1"
+printf '%s\n' '#!/bin/sh' 'exec wasmkit "$HOME/Documents/bin/sd.wasm3" "$@"' > "$marker"
+cp "$marker" "$fixture/expected-marker"
 echo custom > "$HOME/Documents/bin/sd"
 DARWIN=25.0 sh packages/sd
 sh uninstall/sd
-grep -qx private "$marker"
+cmp "$marker" "$fixture/expected-marker"
 grep -qx custom "$HOME/Documents/bin/sd"
+rm "$HOME/Documents/bin/sd"
+DARWIN=25.0 sh packages/sd
+test -x "$HOME/Documents/bin/sd"
+sh uninstall/sd
+cmp "$marker" "$fixture/expected-marker"

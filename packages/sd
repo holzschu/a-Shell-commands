@@ -21,14 +21,6 @@ if [ "${system%%.*}" -ge 25 ] && [ ! -e "$launcher" ] && [ ! -L "$launcher" ]; t
 exec wasmkit "$HOME/Documents/bin/sd.wasm3" "$@"
 EOF
     chmod 755 "$stage/command" || exit 1
-    # Keep a hard link with the pkg receipt so removing the launcher by
-    # hand is repairable and a replacement at the same path survives.
-    marker="$HOME/Documents/.pkg/.sd-launcher"
-    if [ -e "$marker" ] || [ -L "$marker" ]; then
-        # Never replace an unrelated file left beside an old receipt.
-        [ -f "$marker" ] && [ ! -L "$marker" ] && [ -f "$HOME/Documents/.pkg/sd" ] || exit 1
-        actual=$(cksum < "$marker") && expected=$(cksum < "$stage/command") && [ "$actual" = "$expected" ] || exit 1
-    fi
 fi
 # Leave a usable uninstall receipt even if the manual download fails.
 receipt="$HOME/Documents/.pkg/$packagename"
@@ -39,7 +31,14 @@ curl -fL "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/uni
 mv -f "$stage/receipt" "$receipt" || exit 1
 mv -f "$stage/module" "$launcher.wasm3" || exit 1
 if [ -f "$stage/command" ]; then
-    mv -f "$stage/command" "$marker" || exit 1
+    # An edited launcher may have been deleted without uninstall. Leave
+    # orphaned links alone rather than guessing ownership from their bytes.
+    n=1
+    while [ -e "$HOME/Documents/.pkg/.sd-launcher.$n" ] || [ -L "$HOME/Documents/.pkg/.sd-launcher.$n" ]; do
+        n=$((n + 1))
+    done
+    marker="$HOME/Documents/.pkg/.sd-launcher.$n"
+    ln "$stage/command" "$marker" || exit 1
     if ! ln "$marker" "$launcher"; then
         rm -f "$marker"
         exit 1
