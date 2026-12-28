@@ -3,6 +3,24 @@
 # Default uninstall file for packages:
 packagename=${0##*/}
 
+# Keep a user-supplied bat command when the installer skipped the launcher.
+launcher="$HOME/Documents/bin/bat"
+marker="$HOME/Documents/.pkg/.bat-launcher"
+if [ -f "$marker" ] && [ ! -L "$marker" ]; then
+    if [ ! -L "$launcher" ] && [ "$launcher" -ef "$marker" ]; then
+        # The link shares in-place edits. Preserve anything we cannot verify.
+        if [ -r "$marker" ] && actual=$(cksum < "$marker") &&
+            expected=$(cksum <<'EOF'
+#!/bin/sh
+exec wasmkit "$HOME/Documents/bin/bat.wasm3" "$@"
+EOF
+            ) && [ "$actual" = "$expected" ]; then
+            rm -f "$launcher" || exit 1
+        fi
+    fi
+    # The hidden link belongs to pkg even if the user replaced bin/bat.
+    rm -f "$marker" || exit 1
+fi
 # remove command
 rm ~/Documents/bin/$packagename.wasm3
 # remove man page
