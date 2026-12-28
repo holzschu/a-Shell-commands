@@ -7,23 +7,22 @@ packagename=${0##*/}
 launcher="$HOME/Documents/bin/sd"
 marker="$HOME/Documents/.pkg/.sd-launcher"
 if [ -f "$marker" ] && [ ! -L "$marker" ]; then
-    if [ ! -L "$launcher" ] && [ "$launcher" -ef "$marker" ]; then
-        # The link shares in-place edits. Preserve anything we cannot verify.
-        if [ -r "$marker" ] && actual=$(cksum < "$marker") &&
-            expected=$(cksum <<'EOF'
+    # Verify the hidden file too. Older sd receipts never created it.
+    if [ -r "$marker" ] && actual=$(cksum < "$marker") &&
+        expected=$(cksum <<'EOF'
 #!/bin/sh
 exec wasmkit "$HOME/Documents/bin/sd.wasm3" "$@"
 EOF
-            ) && [ "$actual" = "$expected" ]; then
+        ) && [ "$actual" = "$expected" ]; then
+        if [ ! -L "$launcher" ] && [ "$launcher" -ef "$marker" ]; then
             rm -f "$launcher" || exit 1
         fi
+        rm -f "$marker" || exit 1
     fi
-    # The hidden link belongs to pkg even if the user replaced bin/sd.
-    rm -f "$marker" || exit 1
 fi
 # remove command
-rm ~/Documents/bin/$packagename.wasm3
+rm "$HOME/Documents/bin/$packagename.wasm3"
 # remove man page
-rm ~/Library/man/man1/$packagename.1
+rm "$HOME/Library/man/man1/$packagename.1"
 # refresh man database
 mandocdb ~/Library/man

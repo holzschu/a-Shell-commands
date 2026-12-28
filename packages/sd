@@ -8,7 +8,7 @@ mkdir -p "$HOME/Documents/bin" || exit 1
 stage="$launcher.install.$$"
 mkdir "$stage" || exit 1
 trap 'rm -f "$stage/receipt" "$stage/module" "$stage/command"; rmdir "$stage"' EXIT
-curl -fL https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename.wasm3 -o "$stage/module" --silent || exit 1
+curl -fL "https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename.wasm3" -o "$stage/module" --silent || exit 1
 chmod +x "$stage/module" || exit 1
 [ ! -d "$launcher.wasm3" ] || exit 1
 
@@ -25,16 +25,16 @@ EOF
     # hand is repairable and a replacement at the same path survives.
     marker="$HOME/Documents/.pkg/.sd-launcher"
     if [ -e "$marker" ] || [ -L "$marker" ]; then
-        # Recreate an orphaned package link from the fresh command. Do
-        # not inherit edits or permissions after bin/sd was deleted.
+        # Never replace an unrelated file left beside an old receipt.
         [ -f "$marker" ] && [ ! -L "$marker" ] && [ -f "$HOME/Documents/.pkg/sd" ] || exit 1
+        actual=$(cksum < "$marker") && expected=$(cksum < "$stage/command") && [ "$actual" = "$expected" ] || exit 1
     fi
 fi
 # Leave a usable uninstall receipt even if the manual download fails.
 receipt="$HOME/Documents/.pkg/$packagename"
 mkdir -p "$HOME/Documents/.pkg" || exit 1
 [ ! -d "$receipt" ] || exit 1
-curl -fL https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/uninstall/$packagename -o "$stage/receipt" --silent || exit 1
+curl -fL "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/uninstall/$packagename" -o "$stage/receipt" --silent || exit 1
 [ -s "$stage/receipt" ] || exit 1
 mv -f "$stage/receipt" "$receipt" || exit 1
 mv -f "$stage/module" "$launcher.wasm3" || exit 1
@@ -46,6 +46,6 @@ if [ -f "$stage/command" ]; then
     fi
 fi
 # download man page
-curl -L https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man1/$packagename.1 -o ~/Library/man/man1/$packagename.1 --create-dirs --silent
+curl -L "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man1/$packagename.1" -o "$HOME/Library/man/man1/$packagename.1" --create-dirs --silent
 # refresh man database
 mandocdb ~/Library/man || :
