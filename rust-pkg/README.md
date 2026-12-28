@@ -210,13 +210,13 @@ See the [fork-profile README](fork-profile/README.md) for the producer command, 
 
 ## Bash bookmarks and startup files
 
-Run `pkg remove bash` before upgrading a previous catalog installation. Use the packaged `bash` launcher or copy `bash-launcher.sh` to `~/Documents/bin/bash` and make it executable. The launcher prefers `bash.wasm3` and falls back to `bash.wasm`. It snapshots `showmarks` at startup. Try `cd ~group`, `jump cloud` or `jump "my project"`. Bash keeps its directory stack and user names ahead of bookmarks. Interactive Bash looks for `~/Documents/.bashrc` if `~/.bashrc` is missing. An explicit `--rcfile` or `--norc` still takes precedence.
+Run `pkg remove bash` before upgrading a previous catalog installation. Use the packaged `bash` launcher or copy `bash-launcher.sh` to `~/Documents/bin/bash` and make it executable. With a pkg receipt the launcher prefers `bash.wasm3`. For manual installs it uses the newer of `bash.wasm` and `bash.wasm3`, preferring `bash.wasm3` on a tie. It snapshots `showmarks` at startup. Try `cd ~group`, `jump cloud` or `jump "my project"`. Bash keeps its directory stack and user names ahead of bookmarks. Interactive Bash looks for `~/Documents/.bashrc` if `~/.bashrc` is missing. An explicit `--rcfile` or `--norc` still takes precedence.
 
 Run `sh accept-bash-bookmarks.sh wasmkit /absolute/path/to/bash.wasm` to check a test snapshot and startup files in a temporary home.
 
 ## Zsh process preview
 
-The launcher prefers `zsh.wasm3` and falls back to `zsh.wasm`. It uses `~/Documents/.zshrc` when present if `ZDOTDIR` is unset and there are no Zsh startup files in the home directory. To try an installed function, run `autoload -Uz is-at-least` followed by `is-at-least 5.9 "$ZSH_VERSION" && print OK`. To enable Zsh completion in the current session, run `autoload -Uz compinit && compinit -D`.
+With a pkg receipt the launcher prefers `zsh.wasm3`. For manual installs it uses the newer of `zsh.wasm` and `zsh.wasm3`, preferring `zsh.wasm3` on a tie. It uses `~/Documents/.zshrc` when present if `ZDOTDIR` is unset and there are no Zsh startup files in the home directory. To try an installed function, run `autoload -Uz is-at-least` followed by `is-at-least 5.9 "$ZSH_VERSION" && print OK`. To enable Zsh completion in the current session, run `autoload -Uz compinit && compinit -D`.
 
 The package launcher takes a snapshot of `showmarks` at startup. Use `cd ~shortcuts`, `jump cloud` or `jump "my project"`. Zsh runs `cd` in the current shell, so `cd -` returns to the previous directory. Restart Zsh after adding, moving or removing a bookmark in a-Shell. The snapshot grants no extra file access. A file bookmark cannot be used as a directory.
 
