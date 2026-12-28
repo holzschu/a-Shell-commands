@@ -34,6 +34,24 @@ cat
 exit 23
 SH
 chmod +x "$fixture/tools/"*
+cat > "$fixture/tools/ln" <<'SH'
+#!/bin/sh
+case "$2" in
+    */.sd-launcher.*) [ "$FAIL_LINK" != marker ] || exit 1 ;;
+    */bin/sd) [ "$FAIL_LINK" != command ] || exit 1 ;;
+esac
+exec /bin/ln "$@"
+SH
+chmod +x "$fixture/tools/ln"
+for part in marker command; do
+    if DARWIN=25.0 FAIL_LINK=$part sh packages/sd; then exit 1; fi
+    test ! -e "$HOME/Documents/.pkg/sd"
+    test ! -e "$HOME/Documents/.pkg/.sd-launcher.1"
+    test ! -e "$HOME/Documents/bin/sd"
+    test ! -e "$HOME/Documents/bin/sd.wasm3"
+    test ! -e "$HOME/Library/man/man1/sd.1"
+done
+rm "$fixture/tools/ln"
 for name in rg bat sd; do
     wrapper="$HOME/Documents/bin/$name"
     DARWIN=24.0 sh "packages/$name"

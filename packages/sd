@@ -7,7 +7,17 @@ launcher="$HOME/Documents/bin/$packagename"
 mkdir -p "$HOME/Documents/bin" || exit 1
 stage="$launcher.install.$$"
 mkdir "$stage" || exit 1
-trap 'rm -f "$stage/template" "$stage/manual" "$stage/receipt" "$stage/module" "$stage/command"; rmdir "$stage"' EXIT
+cleanup() {
+    if [ -f "$stage/command" ]; then
+        for link in "$launcher" "$HOME/Documents/.pkg/.sd-launcher.$n"; do
+            if [ ! -L "$link" ] && [ "$link" -ef "$stage/command" ]; then rm -f "$link"; fi
+        done
+    fi
+    rm -f "$stage/template" "$stage/manual" "$stage/receipt" "$stage/module" "$stage/command"
+    rmdir "$stage"
+}
+n=0
+trap cleanup EXIT
 curl -fL "https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename.wasm3" -o "$stage/module" --silent || exit 1
 chmod +x "$stage/module" || exit 1
 [ ! -d "$launcher.wasm3" ] || exit 1
@@ -35,7 +45,6 @@ grep -qx 'sd_link=0' "$stage/template" || exit 1
 
 # Only the installed receipt identifies the package link. Don't scan for
 # similarly named files when removing a user-supplied command.
-n=0
 if [ -f "$stage/command" ]; then
     n=1
     while [ -e "$HOME/Documents/.pkg/.sd-launcher.$n" ] || [ -L "$HOME/Documents/.pkg/.sd-launcher.$n" ]; do
@@ -49,15 +58,12 @@ elif [ -f "$receipt" ] && [ ! -L "$receipt" ]; then
     esac
 fi
 sed "s/^sd_link=0$/sd_link=$n/" "$stage/template" > "$stage/receipt" || exit 1
+if [ -f "$stage/command" ]; then
+    ln "$stage/command" "$HOME/Documents/.pkg/.sd-launcher.$n" || exit 1
+    ln "$stage/command" "$launcher" || exit 1
+fi
 mv -f "$stage/manual" "$manual" || exit 1
 mv -f "$stage/module" "$launcher.wasm3" || exit 1
 mv -f "$stage/receipt" "$receipt" || exit 1
-if [ -f "$stage/command" ]; then
-    marker="$HOME/Documents/.pkg/.sd-launcher.$n"
-    ln "$stage/command" "$marker" || exit 1
-    if ! ln "$marker" "$launcher"; then
-        rm -f "$marker"
-        exit 1
-    fi
-fi
+rm -f "$stage/command" || exit 1
 mandocdb ~/Library/man || :

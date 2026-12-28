@@ -10,12 +10,11 @@ marker="$HOME/Documents/.pkg/.sd-launcher.$sd_link"
 if [ "$sd_link" != 0 ] && [ -f "$marker" ] && [ ! -L "$marker" ] &&
     [ ! -L "$launcher" ] && [ "$launcher" -ef "$marker" ]; then
     # Leave in-place edits in bin, detaching only the package link.
-    if [ -r "$marker" ] && actual=$(cksum < "$marker") &&
-        expected=$(cksum <<'EOF'
+    if diff "$marker" - >/dev/null <<'EOF'
 #!/bin/sh
 exec wasmkit "$HOME/Documents/bin/sd.wasm3" "$@"
 EOF
-        ) && [ "$actual" = "$expected" ]; then
+    then
         rm -f "$launcher" || exit 1
     fi
     rm -f "$marker" || exit 1
