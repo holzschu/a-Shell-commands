@@ -7,18 +7,24 @@ packagename=${0##*/}
 launcher="$HOME/Documents/bin/sd"
 marker="$HOME/Documents/.pkg/.sd-launcher"
 if [ -f "$marker" ] && [ ! -L "$marker" ]; then
-    # Verify the hidden file too. Older sd receipts never created it.
+    # The two links still identify our installation after an in-place edit.
+    # Keep the edited command and detach the marker so reinstall can repair it.
+    linked=no
+    if [ ! -L "$launcher" ] && [ "$launcher" -ef "$marker" ]; then linked=yes; fi
     if [ -r "$marker" ] && actual=$(cksum < "$marker") &&
         expected=$(cksum <<'EOF'
 #!/bin/sh
 exec wasmkit "$HOME/Documents/bin/sd.wasm3" "$@"
 EOF
         ) && [ "$actual" = "$expected" ]; then
-        if [ ! -L "$launcher" ] && [ "$launcher" -ef "$marker" ]; then
+        if [ "$linked" = yes ]; then
             rm -f "$launcher" || exit 1
         fi
-        rm -f "$marker" || exit 1
+    elif [ "$linked" != yes ]; then
+        # No matching content or inode. This file may predate the package.
+        marker=
     fi
+    if [ -n "$marker" ]; then rm -f "$marker" || exit 1; fi
 fi
 # remove command
 rm "$HOME/Documents/bin/$packagename.wasm3"

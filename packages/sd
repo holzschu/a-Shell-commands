@@ -7,7 +7,7 @@ launcher="$HOME/Documents/bin/$packagename"
 mkdir -p "$HOME/Documents/bin" || exit 1
 stage="$launcher.install.$$"
 mkdir "$stage" || exit 1
-trap 'rm -f "$stage/receipt" "$stage/module" "$stage/command"; rmdir "$stage"' EXIT
+trap 'rm -f "$stage/manual" "$stage/receipt" "$stage/module" "$stage/command"; rmdir "$stage"' EXIT
 curl -fL "https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename.wasm3" -o "$stage/module" --silent || exit 1
 chmod +x "$stage/module" || exit 1
 [ ! -d "$launcher.wasm3" ] || exit 1
@@ -45,7 +45,11 @@ if [ -f "$stage/command" ]; then
         exit 1
     fi
 fi
-# download man page
-curl -L "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man1/$packagename.1" -o "$HOME/Library/man/man1/$packagename.1" --create-dirs --silent
+# Stage the manual too, so curl never writes through an existing symlink.
+manual="$HOME/Library/man/man1/$packagename.1"
+mkdir -p "$HOME/Library/man/man1" || exit 1
+[ ! -d "$manual" ] || exit 1
+curl -fL "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man1/$packagename.1" -o "$stage/manual" --silent || exit 1
+mv -f "$stage/manual" "$manual" || exit 1
 # refresh man database
 mandocdb ~/Library/man || :

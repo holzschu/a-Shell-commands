@@ -151,6 +151,21 @@ DARWIN=25.0 sh packages/bat
 test -x "$HOME/Documents/bin/bat"
 
 printf "%s\n" "#!/bin/sh" "exit 0" > "$fixture/tools/mandocdb"
+DARWIN=25.0 sh packages/sd
+echo edited > "$HOME/Documents/bin/sd"
+sh uninstall/sd
+grep -qx edited "$HOME/Documents/bin/sd"
+rm "$HOME/Documents/bin/sd"
+DARWIN=25.0 sh packages/sd
+test -x "$HOME/Documents/bin/sd"
+sh uninstall/sd
+
+echo keep > "$fixture/manual"
+ln -s "$fixture/manual" "$HOME/Library/man/man1/sd.1"
+DARWIN=25.0 sh packages/sd
+grep -qx keep "$fixture/manual"
+sh uninstall/sd
+
 # An old receipt alone doesn't establish ownership of a hidden launcher.
 marker="$HOME/Documents/.pkg/.sd-launcher"
 echo private > "$marker"
