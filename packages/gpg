@@ -1,0 +1,79 @@
+#! /bin/sh
+
+# Default install file for packages:
+
+packagename=${0##*/}
+
+SYSVERSION=$(uname -r)
+
+major=${SYSVERSION%%.*}
+rest=${SYSVERSION#*.}
+minor=${rest%%.*}
+revision=${rest#*.}
+
+# Darwin 26 is iOS 26
+if [ $major -le 25 ]; then
+	# iOS before 26: shell workers are not available, so lynx won't work:
+	echo "GPG is only available for iOS version 26 and above."
+	exit
+fi
+
+major=${APPVERSION%%.*}
+rest=${APPVERSION#*.}
+minor=${rest%%.*}
+revision=${rest#*.}
+
+if [ $major -ge 2 ] && [ $minor -ge 5 ] && [ $revision -ge 2 ]; then
+# download command:
+curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename.wasm -o ~/Documents/bin/$packagename.wasm --create-dirs --silent
+curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/gpg-agent.wasm -o ~/Documents/share/gpg/gpg-agent.wasm --create-dirs --silent
+curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/pinentry-tty.wasm -o ~/Documents/share/gpg/pinentry-tty.wasm --create-dirs --silent
+cat << 'EOF' > ~/Documents/bin/$packagename
+#!/bin/sh
+if [ -z "${GNUPGHOME+x}" ]; then
+    export GNUPGHOME="$HOME/Documents"
+fi
+exec wasmkit "$HOME/Documents/bin/gpg.wasm" "$@"
+EOF
+else
+	echo "GPG is only available for a-Shell version 2.5.2 and above."
+	exit
+fi
+
+chmod +x ~/Documents/bin/$packagename
+chmod +x ~/Documents/share/gpg/gpg-agent.wasm
+chmod +x ~/Documents/share/gpg/pinentry-tty.wasm
+# download uninstall information:
+curl -fL https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/uninstall/$packagename -o ~/Documents/.pkg/$packagename.download --create-dirs --silent || exit 1
+mv "$HOME/Documents/.pkg/$packagename.download" "$HOME/Documents/.pkg/$packagename" || exit 1
+manuals="$HOME/Library/man/man1"
+data="$HOME/Documents/share/gpg"
+mkdir -p "$manuals" || exit 1
+for page in gpg.1 gpg-agent.1; do
+    curl -fsSL "https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man1/$page" -o "$data/$page.download" || exit 1
+done
+for page in gpg.1 gpg-agent.1; do
+    dest="$manuals/$page"
+    stamp="$data/$page.installed"
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+        owned=no
+        if [ -f "$dest" ] && [ ! -L "$dest" ] && [ -f "$stamp" ]; then
+            current=$(sha256 "$dest") || exit 1
+            previous=$(cat "$stamp") || exit 1
+            if [ -n "$previous" ] && [ "${current##* }" = "$previous" ]; then owned=yes; fi
+        fi
+        if [ "$owned" = no ]; then
+            echo "Keeping existing $page" >&2
+            rm -f "$data/$page.download" "$stamp" || exit 1
+            continue
+        fi
+    fi
+    digest=$(sha256 "$data/$page.download") || exit 1
+    printf '%s\n' "${digest##* }" > "$stamp.download" || exit 1
+    mv "$data/$page.download" "$dest" || exit 1
+    if ! mv "$stamp.download" "$stamp"; then
+        rm -f "$dest"
+        exit 1
+    fi
+done
+mandocdb "$HOME/Library/man"

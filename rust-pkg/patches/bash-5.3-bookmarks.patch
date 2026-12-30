@@ -1,0 +1,94 @@
+--- a/general.c
++++ b/general.c
+@@ -1114,6 +1114,26 @@
+   return (result ? savestring (result) : (char *)NULL);
+ }
+ 
++/* Read showmarks as data. Never evaluate bookmark names or paths. */
++char *
++ashell_bookmark (char *name)
++{
++  const char *line, *end;
++  size_t len;
++
++  len = strlen (name);
++  if (len == 0 || strchr (name, '\n') || strstr (name, ": "))
++    return 0;
++  for (line = get_string_value ("ASHELL_BASH_BOOKMARKS"); line && *line; line = *end ? end + 1 : end)
++    {
++      end = line + strcspn (line, "\n");
++      if (end - line >= len + 4 && *line == '~' &&
++          strncmp (line + 1, name, len) == 0 && strncmp (line + len + 1, ": /", 3) == 0)
++        return substring (line, len + 3, end - line);
++    }
++  return 0;
++}
++
+ /* Initialize the tilde expander.  In Bash, we handle `~-' and `~+', as
+    well as handling special tilde prefixes; `:~" and `=~' are indications
+    that we should do tilde expansion. */
+--- a/general.c
++++ b/general.c
+@@ -1144,6 +1144,7 @@
+ 
+   /* Tell the tilde expander that we want a crack first. */
+   tilde_expansion_preexpansion_hook = bash_special_tilde_expansions;
++  tilde_expansion_failure_hook = ashell_bookmark;
+ 
+   /* Tell the tilde expander about special strings which start a tilde
+      expansion, and the special strings that end one.  Only do this once.
+--- a/builtins/cd.def
++++ b/builtins/cd.def
+@@ -431,6 +431,39 @@
+   return (EXECUTION_FAILURE);
+ }
+ 
++$BUILTIN jump
++$FUNCTION jump_builtin
++$SHORT_DOC jump bookmark
++Change to a directory bookmarked in a-Shell.
++$END
++
++extern char *ashell_bookmark (char *);
++
++int
++jump_builtin (WORD_LIST *list)
++{
++  char *dir;
++  WORD_LIST *args;
++  int result;
++
++  if (list == 0 || list->next)
++    {
++      builtin_usage ();
++      return (EX_USAGE);
++    }
++  dir = ashell_bookmark (list->word->word);
++  if (dir == 0)
++    {
++      builtin_error ("%s: bookmark not found", list->word->word);
++      return (EXECUTION_FAILURE);
++    }
++  args = make_word_list (make_word (dir), (WORD_LIST *)0);
++  free (dir);
++  result = cd_builtin (args);
++  dispose_words (args);
++  return result;
++}
++
+ $BUILTIN pwd
+ $FUNCTION pwd_builtin
+ $SHORT_DOC pwd [-LP]
+--- a/shell.c
++++ b/shell.c
+@@ -1139,8 +1139,8 @@
+ 
+   if (bashrc_file)
+     maybe_execute_file (bashrc_file, 1);
+-  else
+-    maybe_execute_file (DEFAULT_BASHRC, 1);
++  else if (maybe_execute_file (DEFAULT_BASHRC, 1) == 0)
++    maybe_execute_file ("~/Documents/.bashrc", 1);
+ }
+ 
+ static void

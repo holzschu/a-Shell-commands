@@ -1,0 +1,21 @@
+#! /bin/sh
+
+# Default uninstall file for packages:
+packagename=${0##*/}
+
+# remove command
+rm -f ~/Documents/bin/$packagename || exit 1
+rm -f ~/Documents/bin/$packagename.wasm || exit 1
+for page in gpg.1 gpg-agent.1; do
+    dest="$HOME/Library/man/man1/$page"
+    stamp="$HOME/Documents/share/gpg/$page.installed"
+    if [ -f "$dest" ] && [ ! -L "$dest" ] && [ -s "$stamp" ]; then
+        current=$(sha256 "$dest") || exit 1
+        previous=$(cat "$stamp") || exit 1
+        if [ "${current##* }" = "$previous" ]; then
+            rm -f "$dest" || exit 1
+        fi
+    fi
+done
+rm -rf ~/Documents/share/gpg || exit 1
+mandocdb "$HOME/Library/man"

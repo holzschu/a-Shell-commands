@@ -7,8 +7,17 @@ if [[ ${1:-} == --spawn ]]; then
   spawn_only=true
   shift
 fi
+stack_size=
+if [[ ${1:-} == --stack-size=* ]]; then
+  if [[ ! $1 =~ ^--stack-size=[1-9][0-9]*$ ]]; then
+    echo 'Expected a positive stack size in bytes.' >&2
+    exit 2
+  fi
+  stack_size=${1#*=}
+  shift
+fi
 if (( $# < 2 )); then
-  echo "Usage: $0 [--spawn] NEW_OUTPUT.wasm INPUT.c|INPUT.o|INPUT.a ..." >&2
+  echo "Usage: $0 [--spawn] [--stack-size=BYTES] NEW_OUTPUT.wasm INPUT.c|INPUT.o|INPUT.a ..." >&2
   exit 2
 fi
 output=$1
@@ -20,7 +29,11 @@ fi
 here=$(cd "$(dirname "$0")" && pwd)
 opt=${WASM_OPT:-wasm-opt}
 if ! "$spawn_only"; then
-  "$opt" --version | grep -Eq '^wasm-opt version 133([[:space:]]|$)'
+  version=$("$opt" --version)
+  if ! grep -Eq '^wasm-opt version 133([[:space:]]|$)' <<<"$version"; then
+    printf 'Expected wasm-opt version 133, got "%s" from %s. Set WASM_OPT to the Binaryen 133 wasm-opt executable.\n' "$version" "$opt" >&2
+    exit 1
+  fi
 fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/ashell-fork.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -41,13 +54,17 @@ module=$work/guest.wasm
 process_flags=(-DASHELL_WASI_IMAGE_SPAWN)
 process_sources=("${ashell_wasi_process_sources[@]}")
 link_flags=("${ashell_wasi_process_ldflags[@]}")
+if [[ -n $stack_size ]]; then
+  link_flags+=("-Wl,-z,stack-size=$stack_size")
+fi
 if ! "$spawn_only"; then
   process_flags+=(-DASHELL_WASI_IMAGE_EXEC)
   process_sources+=("${ashell_wasi_fork_sources[@]}")
   link_flags+=("${ashell_wasi_fork_ldflags[@]}")
   ashell_wasi_libs+=(-lsetjmp)
 fi
-"$CC" -O2 "${ashell_wasi_cppflags[@]}" "${process_flags[@]}" "$@" "${process_sources[@]}" \
+"$CC" --target=wasm32-wasip1 --sysroot="$WASI_SDK_PATH/share/wasi-sysroot" \
+  -O2 "${ashell_wasi_cppflags[@]}" "${process_flags[@]}" "$@" "${process_sources[@]}" \
   "${link_flags[@]}" "${ashell_wasi_libs[@]}" -o "$module"
 
 if "$spawn_only"; then

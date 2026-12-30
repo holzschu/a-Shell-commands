@@ -1,15 +1,16 @@
 --- a/ifne.c
 +++ b/ifne.c
-@@ -17,6 +17,8 @@
+@@ -17,6 +17,9 @@
   *
   */
  
 +#include <errno.h>
 +#include <spawn.h>
++#include <stdbool.h>
  #include <stdio.h>
  #include <stdlib.h>
  #include <unistd.h>
-@@ -25,6 +27,8 @@
+@@ -25,20 +28,34 @@
  #include <string.h>
  #include <signal.h>
  
@@ -17,23 +18,70 @@
 +
  #define streq(a, b) (!strcmp((a), (b)))
  
- static void stdin_to_stream(char *buf, ssize_t r, FILE *outf) {
-@@ -73,11 +77,6 @@
+-static void stdin_to_stream(char *buf, ssize_t r, FILE *outf) {
++static int stdin_to_fd(char *buf, ssize_t r, int fd, bool child_pipe) {
+ 	while (r > 0) {
+-		if (fwrite(buf, r*sizeof(char), 1, outf) < 1) {
+-			fprintf(stderr, "Write error\n");
+-			exit(EXIT_FAILURE);
++		ssize_t offset = 0;
++		while (offset < r) {
++			ssize_t n = write(fd, buf + offset, r - offset);
++			if (n < 0 && errno == EINTR)
++				continue;
++			if (n <= 0) {
++				if (n < 0 && errno == EPIPE && child_pipe)
++					return EXIT_SUCCESS;
++				if (n == 0)
++					errno = EIO;
++				perror("write");
++				return EXIT_FAILURE;
++			}
++			offset += n;
+ 		}
+-		r = read(0, buf, BUFSIZ*sizeof(char));
++		r = read(STDIN_FILENO, buf, BUFSIZ);
+ 	}
+-	if (r == -1) {
++	if (r < 0) {
+ 		perror("read");
+-		exit(EXIT_FAILURE);
++		return EXIT_FAILURE;
+ 	}
++	return EXIT_SUCCESS;
+ }
+ 
+ int main(int argc, char **argv) {
+@@ -49,7 +66,6 @@ int main(int argc, char **argv) {
+ 	int child_status;
+ 	pid_t child_pid;
+ 	char buf[BUFSIZ];
+-	FILE *outf;
+ 
+ 	if ((argc < 2) || ((argc == 2) && streq(argv[1], "-n"))) {
+ 		fprintf(stderr, "Usage: ifne [-n] command [args]\n");
+@@ -73,51 +89,55 @@ int main(int argc, char **argv) {
  		return EXIT_FAILURE;
  	}
  
--	if (pipe(fds)) {
--		perror("pipe");
--		return EXIT_FAILURE;
--	}
--
- 	if (r && run_if_empty) {
- 		/* don't run the subcommand if we read something from stdin and -n was set */
- 		/* But write stdin to stdout so ifne -n can be piped without sucking the stream */
-@@ -85,26 +84,32 @@
- 		return EXIT_SUCCESS;
++	if (r && run_if_empty) {
++		/* don't run the subcommand if we read something from stdin and -n was set */
++		/* But write stdin to stdout so ifne -n can be piped without sucking the stream */
++		return stdin_to_fd(buf, r, STDOUT_FILENO, false);
++	}
++
+ 	if (pipe(fds)) {
+ 		perror("pipe");
+ 		return EXIT_FAILURE;
  	}
  
+-	if (r && run_if_empty) {
+-		/* don't run the subcommand if we read something from stdin and -n was set */
+-		/* But write stdin to stdout so ifne -n can be piped without sucking the stream */
+-		stdin_to_stream(buf, r, stdout);
+-		return EXIT_SUCCESS;
+-	}
+-
 -	child_pid = fork();
 -	if (!child_pid) {
 -		/* child process: rebind stdin and exec the subcommand */
@@ -49,11 +97,7 @@
 -		return EXIT_FAILURE;
 -	} else if (child_pid == -1) {
 -		perror("fork");
-+	if (pipe(fds)) {
-+		perror("pipe");
- 		return EXIT_FAILURE;
- 	}
- 
+-		return EXIT_FAILURE;
 +	posix_spawn_file_actions_t actions;
 +	int error = posix_spawn_file_actions_init(&actions);
 +	if (!error) {
@@ -65,16 +109,40 @@
 +		if (!error)
 +			error = posix_spawnp(&child_pid, *argv_exec, &actions, NULL, argv_exec, environ);
 +		posix_spawn_file_actions_destroy(&actions);
-+	}
-+
+ 	}
+ 
  	/* Parent: write stdin to fds[1] */
  	close(fds[0]);
+-	outf = fdopen(fds[1], "w");
+-	if (! outf) {
+-		perror("fdopen");
+-		exit(1);
 +	if (error) {
 +		close(fds[1]);
 +		errno = error;
 +		perror(*argv_exec);
 +		return EXIT_FAILURE;
+ 	}
+-
+-	stdin_to_stream(buf, r, outf);
+-	fclose(outf);
++	/* Catch EPIPE in the parent without changing the child's SIGPIPE disposition. */
++	void (*old_sigpipe)(int) = signal(SIGPIPE, SIG_IGN);
++	int result = EXIT_FAILURE;
++	if (old_sigpipe == SIG_ERR) {
++		perror("signal");
++	} else {
++		result = stdin_to_fd(buf, r, fds[1], true);
++		signal(SIGPIPE, old_sigpipe);
 +	}
- 	outf = fdopen(fds[1], "w");
- 	if (! outf) {
- 		perror("fdopen");
++	close(fds[1]);
++	if (result != EXIT_SUCCESS)
++		return result;
+ 
+ 	if (waitpid(child_pid, &child_status, 0) != child_pid) {
+ 		perror("waitpid");
+ 		return EXIT_FAILURE;
+ 	}
+ 	if (WIFEXITED(child_status)) {
+ 		return (WEXITSTATUS(child_status));
+ 	} else if (WIFSIGNALED(child_status)) {

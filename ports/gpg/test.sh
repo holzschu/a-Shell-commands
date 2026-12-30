@@ -80,6 +80,12 @@ echo 'PASS ciphertext tamper rejection'
 # No key material or passphrase enters argv or the test log.
 openssl rand -hex 32 > pass
 openssl rand -hex 32 > wrong-pass
+sym=("$cmd" --no-options --homedir protected --batch --pinentry-mode loopback --passphrase-fd 0)
+"${sym[@]}" --output symmetric.gpg --symmetric data < pass
+"${sym[@]}" --output decrypted --decrypt symmetric.gpg < pass
+cmp data decrypted
+echo 'PASS symmetric encryption and decryption with loopback input'
+
 passfile=pass
 run_gpg protected --quick-gen-key protected@example.invalid ed25519 sign 1d
 passfile=wrong-pass

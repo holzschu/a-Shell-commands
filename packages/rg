@@ -3,10 +3,30 @@
 
 packagename=${0##*/}
 
-# download command:
-rm -f  ~/Documents/bin/$packagename
-curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename -o ~/Documents/bin/$packagename.wasm3 --create-dirs --silent
-chmod +x ~/Documents/bin/$packagename.wasm3
+launcher="$HOME/Documents/bin/$packagename"
+mkdir -p "$HOME/Documents/bin" || exit 1
+stage="$launcher.install.$$"
+mkdir "$stage" || exit 1
+trap 'rm -f "$stage/module" "$stage/command"; rmdir "$stage"' EXIT
+curl -fL https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename -o "$stage/module" --silent || exit 1
+chmod +x "$stage/module" || exit 1
+[ ! -d "$launcher.wasm3" ] || exit 1
+mv -f "$stage/module" "$launcher.wasm3" || exit 1
+
+# A direct .wasm3 exec from Bash can lose relative file arguments.
+# Start WasmKit with the command's current directory instead.
+system=$(uname -r)
+if [ "${system%%.*}" -ge 25 ]; then
+    cat > "$stage/command" <<'EOF' || exit 1
+#!/bin/sh
+exec wasmkit "$HOME/Documents/bin/rg.wasm3" "$@"
+EOF
+    chmod 755 "$stage/command" || exit 1
+    rm -f "$launcher" || exit 1
+    mv -f "$stage/command" "$launcher" || exit 1
+else
+    rm -f "$launcher" || exit 1
+fi
 
 # download uninstall information:
 curl -L https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/uninstall/$packagename -o ~/Documents/.pkg/$packagename --create-dirs --silent

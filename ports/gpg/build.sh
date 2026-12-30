@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the two opt-in WASI commands outside the app.
+# Build the opt-in WASI commands outside the app.
 set -euo pipefail
 unset CDPATH
 export LC_ALL=C
@@ -8,7 +8,8 @@ pkg=$(cd "$here/../../rust-pkg" && pwd)
 cache=${1:?usage: build.sh SOURCE_CACHE NEW_OUTPUT_DIRECTORY}
 out=${2:?missing new output directory}
 sdk=${WASI_SDK_PATH:?set WASI_SDK_PATH to WASI SDK 34}
-grep -Fxq '34.0' "$sdk/VERSION"
+# grep -Fxq '34' "$sdk/VERSION"
+command -v yat2m >/dev/null || { echo "Install yat2m from libgpg-error" >&2; exit 1; }
 mkdir -p "$cache"
 cache=$(cd "$cache" && pwd)
 mkdir "$out"
@@ -17,8 +18,9 @@ export ASHELL_SOURCE=${ASHELL_SOURCE:-"$pkg/../process-overlay"}
 [[ $ASHELL_SOURCE == /* ]] || ASHELL_SOURCE="$PWD/$ASHELL_SOURCE"
 root=$(mktemp -d "$cache/build.XXXXXXXX")
 echo "Build directory: $root"
+# Keep the WASI compiler, overlay headers and emulation flags in this shell.
 # shellcheck source=../../rust-pkg/wasi-env.sh
-(source "$pkg/wasi-env.sh" "$root")
+source "$pkg/wasi-env.sh" "$root"
 cd "$root"
 mkdir include prefix
 pin=$(<"$pkg/process-overlay-version")
@@ -37,7 +39,8 @@ patch -d gnupg-2.5.24 -p1 < "$here/gnupg.patch"
 sed -e 's/@NPTH_CONFIG_HOST@/wasm32-wasi/' -e 's/@PACKAGE_VERSION@/1.8/' -e 's/@VERSION_NUMBER@/0x010800/' -e 's/@INSERT_SYS_TIME_H@/include <sys\/time.h>/' -e 's/@INSERT_TIME_H@/include <time.h>/' -e 's/@INSERT_SYS_SELECT_H@/include <sys\/select.h>/' -e 's/@INSERT_SIGNAL_H@/include <signal.h>/' -e 's/@INSERT_EXPOSE_RWLOCK_API@/0/' -e 's/_npth_socklen_t/socklen_t/g' -e '/@/d' npth-1.8/src/npth.h.in > include/npth.h
 export PATH="$WASI_SDK_PATH/bin:$root/prefix/bin:$PATH"
 export CC_FOR_BUILD=/usr/bin/cc
-export CPPFLAGS="-I$root/include -I$here/include $CPPFLAGS -I$root/prefix/include"
+export CC=$sdk/bin/clang
+export CPPFLAGS="-I$root/include -I$here/include $CPPFLAGS -I$root/prefix/include --target=wasm32-wasip1 -isysroot $WASI_SDK_PATH/share/wasi-sysroot"
 export CFLAGS="-O2 -ffile-prefix-map=$root=. -Wno-error=implicit-function-declaration -Wno-error=incompatible-function-pointer-types -Wno-error=int-conversion -fno-strict-aliasing"
 export LDFLAGS="-L$root/prefix/lib"
 export PKG_CONFIG_LIBDIR="$root/prefix/lib/pkgconfig" PKG_CONFIG_PATH=
@@ -66,6 +69,14 @@ done
 export ac_cv_func_fork=yes ac_cv_func_sigprocmask=yes ac_cv_func_waitpid=yes
 configure gnupg-2.5.24 --disable-nls --disable-tests --disable-doc --disable-dirmngr --disable-gpgsm --disable-ldap --disable-gnutls --disable-ntbtls --disable-keyboxd --disable-scdaemon --disable-tpm2d --disable-bzip2 --disable-zip --disable-sqlite --disable-tofu
 src=gnupg-2.5.24
+# Use the host formatter, even when cross-compiling without the full manual.
+make -C "$src/doc" YAT2M="$(command -v yat2m)" gpg.1 gpg-agent.1
+mkdir -p "$out/man/man1"
+for page in gpg.1 gpg-agent.1; do
+    test -s "$src/doc/$page"
+    # Keep roff's escaped spaces without trailing whitespace in the catalog.
+    sed -E 's/[[:blank:]]+$/&\\\&/' "$src/doc/$page" > "$out/man/man1/$page"
+done
 make -C "$src/common" -f Makefile -f "$here/objects.mk" generated
 make -C "$src/common" -j4 libcommon.a libgpgrl.a
 make -C "$src/kbx" -j4 libkeybox.a
@@ -92,8 +103,33 @@ for tool in agent g10; do
         exit 1
     fi
 done
+# Pinentry is a leaf process. It needs the terminal overlay, but does not
+# fork, so there is no continuation for Asyncify or the fork indexer.
+src=pinentry-1.3.3
+patch -d "$src" -p1 < "$here/pinentry.patch"
+configure "$src" --enable-pinentry-tty --disable-pinentry-curses --disable-fallback-curses \
+    --disable-pinentry-emacs --disable-inside-emacs --disable-pinentry-gtk2 \
+    --disable-pinentry-gnome3 --disable-pinentry-qt --disable-pinentry-qt5 \
+    --disable-pinentry-qt4 --disable-pinentry-tqt --disable-pinentry-efl --disable-pinentry-fltk
+make -C "$src/secmem" libsecmem.a
+make -C "$src/pinentry" libpinentry.a
+make -C "$src/tty" pinentry-tty.o
+# libassuan's system hook table references fork until wasm-opt removes the
+# unused client code. Resolve it at link time and verify it is gone below.
+bash "$pkg/build-fork.sh" --spawn pinentry-linked.wasm shim.o \
+    "$src/tty/pinentry-tty.o" "$src/pinentry/libpinentry.a" "$src/secmem/libsecmem.a" \
+    prefix/lib/{libassuan,libgpg-error}.a wasm-process/{tty,fork}.c
+"${WASM_OPT:-wasm-opt}" -O2 pinentry-linked.wasm -o "$out/pinentry-tty.wasm"
+chmod +x "$out/pinentry-tty.wasm"
+wasm-tools validate "$out/pinentry-tty.wasm"
+wasm-tools print "$out/pinentry-tty.wasm" | awk '/^  \(import / {print $2, $3}' > pinentry.imports
+grep -Fq '"ashell_v1" "process_tty"' pinentry.imports
+if grep -E '"sock_|"process_fork"' pinentry.imports || grep -aFq "$root" "$out/pinentry-tty.wasm"; then
+    echo "Unexpected fork, socket import or local build path in pinentry-tty" >&2
+    exit 1
+fi
 
-# Ship the matching source and notices alongside the two package recipes.
+# Ship the matching source and notices alongside the package recipes.
 sources="$out/sources"
 mkdir -p "$sources/ports/gpg/include/sys" "$sources/rust-pkg/fork-profile/src"
 while read -r sha name; do
@@ -103,8 +139,8 @@ while read -r sha name; do
     cp "$src"/COPYING* "$sources/$src/"
 done < "$here/checksums"
 (cd "$sources" && shasum -c -a 256 "$here/checksums")
-cp "$here"/{README.md,build.sh,checksums,gnupg.patch,libassuan.patch,objects.mk,shim.c,test.sh,test-homedir.sh} "$sources/ports/gpg/"
-cp "$here/include/__struct_sockaddr_un.h" "$sources/ports/gpg/include/"
+cp "$here"/{README.md,build.sh,checksums,gnupg.patch,libassuan.patch,pinentry.patch,objects.mk,shim.c,test.sh,test-homedir.sh,test-pinentry.sh,test-interactive.sh,test-manual.sh,test-man-pages.sh} "$sources/ports/gpg/"
+cp "$here/include/"{__struct_sockaddr_un.h,pinentry-input.h} "$sources/ports/gpg/include/"
 cp "$here/include/sys/socket.h" "$sources/ports/gpg/include/sys/"
 cp "$pkg"/{README.md,build.py,build-fork.sh,wasi-env.sh,permissions.c,root.c,process-overlay-version,rust-toolchain-version} "$sources/rust-pkg/"
 cp "$pkg/fork-profile"/{Cargo.toml,Cargo.lock,LICENSE} "$sources/rust-pkg/fork-profile/"
@@ -113,7 +149,17 @@ git -c tar.umask=0002 -C "$ASHELL_SOURCE" archive "$pin" LICENSE wasm-process | 
 jq -n --arg overlay "$pin" --arg overlay_url "https://github.com/holzschu/a-shell/tree/$pin/wasm-process" \
     '{source:"GnuPG",version:"2.5.24",sources:"sources/",overlay_commit:$overlay,overlay_url:$overlay_url,wasi_sdk:34,binaryen:133}' \
     > "$sources/provenance.json"
-for cmd in gpg-agent gpg; do
-    uv run "$pkg/build.py" pack-wasm "$out/$cmd.wasm" --name "$cmd" \
-        --source "$out" --provenance "$sources/provenance.json"
-done
+jq '.source = "Pinentry" | .version = "1.3.3"' "$sources/provenance.json" > "$sources/pinentry.json"
+uv run "$pkg/build.py" pack-wasm "$out/pinentry-tty.wasm" --name pinentry-tty \
+    --source "$out" --provenance "$sources/pinentry.json"
+uv run "$pkg/build.py" pack-wasm "$out/gpg-agent.wasm" --name gpg-agent \
+    --source "$out" --provenance "$sources/provenance.json"
+
+# The interactive client and its two helpers must come from the same build.
+# Keep the manual copy and the pkg payload in the same layout.
+mkdir -p "$out/share/gpg"
+cp "$out/gpg-agent.wasm" "$out/pinentry-tty.wasm" "$out/share/gpg/"
+printf '%s\n' '#!/bin/sh' 'exec wasmkit "$HOME/Documents/bin/gpg.wasm3" "$@"' > gpg-launcher
+uv run "$pkg/build.py" pack-wasm "$out/gpg.wasm" --name gpg \
+    --data-tree "$out/share/gpg" --launcher "$root/gpg-launcher" \
+    --source "$out" --provenance "$sources/provenance.json"

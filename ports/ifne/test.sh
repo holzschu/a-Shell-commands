@@ -26,6 +26,23 @@ echo 'PASS inverse mode passes nonempty input through byte for byte'
 diff input actual
 echo 'PASS child receives the full input stream'
 
+printf 'log files found\n' > expected
+status=0
+"$@" echo log files found < input > actual 2> error || status=$?
+diff expected actual
+if [ "$status" -ne 0 ] || [ -s error ]; then
+    cat error >&2
+    echo "FAIL child ignores stdin (status $status)" >&2
+    exit 1
+fi
+echo 'PASS child can ignore a full input stream'
+
+status=0
+"$@" "${IFNE_TEST_SHELL:-sh}" -c 'exit 23' < input 2> error || status=$?
+test "$status" -eq 23
+test ! -s error
+echo 'PASS child that ignores stdin retains exit status 23'
+
 export IFNE_TEST_VALUE='inherited value'
 printf 'inherited value\ntwo words\nfixture\n' > expected
 printf 'fixture\n' > marker

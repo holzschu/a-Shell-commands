@@ -1,0 +1,18 @@
+--- a/Src/init.c
++++ b/Src/init.c
+@@ -1333,6 +1333,15 @@
+     } else {
++        /* Install the package defaults before user startup files, even
++         * with -f. Only the fixed script is parsed as shell code. */
++        if (getsparam("ASHELL_ZSH_BOOKMARKS") && unset(PRIVILEGED)) {
++            static char bookmarks[] = {
++#embed "ashell-bookmarks.zsh" suffix(,)
++                0
++            };
++            execstring(bookmarks, 1, 0, "ashell-bookmarks");
++        }
+ #ifdef GLOBAL_ZSHENV
+ 	source(GLOBAL_ZSHENV);
+ #endif
+ 
+ 	if (isset(RCS) && unset(PRIVILEGED))

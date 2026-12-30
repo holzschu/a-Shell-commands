@@ -1,0 +1,60 @@
+--- a/Src/exec.c
++++ b/Src/exec.c
+@@ -810,6 +810,12 @@
+ 
+ 	if ((cn = (Cmdnam) cmdnamtab->getnode(cmdnamtab, arg0))) {
+ 	    char nn[MAXCMDLEN], *dptr;
++#ifdef __wasi__
++	    /* An automatic hash entry for a later plain executable can
++	     * hide an earlier pkg image. Keep explicit hash assignments. */
++	    if (!(cn->node.flags & HASHED))
++		goto execute_skip_exec;
++#endif
+ 
+ 	    if (cn->node.flags & HASHED) {
+ 		if (snprintf(nn, sizeof(nn), "%s", cn->u.cmd) >= (int)sizeof(nn) ||
+@@ -857,22 +863,34 @@
+ execute_skip_exec:
+-	for (pp = path; *pp; pp++)
+-	    if (!(*pp)[0] || ((*pp)[0] == '.' && !(*pp)[1])) {
+-		ee = zexecve(arg0, argv, newenvp);
+-		if (isgooderr(ee, *pp))
+-		    eno = ee;
+-	    } else {
++	for (pp = path; *pp; pp++) {
++	    char *candidate = arg0;
++
++	    if (**pp && strcmp(*pp, ".")) {
+ 		z = buf;
+ 		struncpy(&z, *pp, sizeof(buf) - 1);
+ 		*z++ = '/';
+ 		if ((z - buf) + strlen(arg0) >= sizeof(buf))
+ 		    continue;
+ 		strcpy(z, arg0);
+ 		if (ztrlen(buf) >= PATH_MAX)
+ 		    continue;
+-		ee = zexecve(buf, argv, newenvp);
+-		if (isgooderr(ee, *pp))
+-		    eno = ee;
+-	    }
++		candidate = buf;
++	    }
++	    ee = zexecve(candidate, argv, newenvp);
++#ifdef __wasi__
++	    /* pkg installs name.wasm3. Only retry a bare PATH lookup
++	     * after the ordinary command in this directory was absent. */
++	    if (ee == ENOENT && !strchr(arg0, '/')) {
++		char *image = dyncat(candidate, ".wasm3");
++		struct stat st;
++
++		if (ztrlen(image) < PATH_MAX && !stat(unmeta(image), &st) &&
++		    S_ISREG(st.st_mode) && (st.st_mode & 0111))
++		    ee = zexecve(image, argv, newenvp);
++	    }
++#endif
++	    if (isgooderr(ee, *pp))
++		eno = ee;
++	}
+     }
+ 
+     if (eno)

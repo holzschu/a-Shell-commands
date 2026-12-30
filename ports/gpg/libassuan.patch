@@ -1,14 +1,15 @@
 --- a/src/system-posix.c
 +++ b/src/system-posix.c
-@@ -25,6 +25,7 @@
+@@ -25,6 +25,8 @@
 
  #include <stdlib.h>
  #include <errno.h>
 +#include <wasi/api.h>
++#include "pinentry-input.h"
  #ifdef HAVE_STDINT_H
  # include <stdint.h>
  #endif
-@@ -282,92 +283,21 @@
+@@ -282,92 +284,34 @@
    if (pid == 0)
      {
        /* Child process (server side).  */
@@ -101,6 +102,19 @@
 -	  return 0;
 -	}
 +        atfork (atforkvalue, 0);
++      /* Preserve only the original terminal input across both pipe
++         connections. Never replace a redirected stdin with the terminal. */
++      int terminal = pinentry_input ();
++      if (isatty (STDIN_FILENO))
++        {
++          char number[16];
++          terminal = fcntl (STDIN_FILENO, F_DUPFD, 3);
++          if (terminal < 0)
++            _exit (4);
++          snprintf (number, sizeof number, "%d", terminal);
++          if (setenv ("ASHELL_PINENTRY_FD", number, 1))
++            _exit (4);
++        }
 +      if (!name || fd_in < 0 || fd_out < 0
 +          || dup2 (fd_out, STDOUT_FILENO) < 0
 +          || dup2 (fd_in, STDIN_FILENO) < 0)
@@ -110,7 +124,7 @@
 +         WASI preopens are capabilities, not extra ends of the pipes. */
 +      int limit = get_max_fds ();
 +      for (int i = 3; i < limit; i++)
-+        if (__wasi_fd_prestat_get (i, &preopen))
++        if (i != terminal && __wasi_fd_prestat_get (i, &preopen))
 +          close (i);
 
        execv (name, (char *const *) argv);

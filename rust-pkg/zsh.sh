@@ -31,6 +31,9 @@ fi
 recipe_status=$(git -C "$recipe" status --porcelain --untracked-files=all -- .)
 if ! git -C "$recipe" diff --quiet HEAD || [[ -n $recipe_status ]]; then
   echo 'The package recipe checkout must be clean' >&2
+  echo recipt_status: $recipe_status
+  echo git commands: git -C "$recipe" status --porcelain --untracked-files=all -- .
+  echo git -C "$recipe" diff --quiet HEAD 
   exit 2
 fi
 recipe_commit=$(git -C "$recipe" rev-parse HEAD)
@@ -38,7 +41,8 @@ rustc_version=$(rustup run "$rust_toolchain" rustc --version)
 "$wasm_opt" --version | grep -Eq '^wasm-opt version 133([[:space:]]|$)'
 
 zsh_version=5.9.2
-zsh_url="https://www.zsh.org/pub/zsh-$zsh_version.tar.xz"
+# zsh.org moves superseded releases from pub/ to pub/old/.
+zsh_url="https://www.zsh.org/pub/old/zsh-$zsh_version.tar.xz"
 zsh_sha=36fa734374b44783582cec09bcd67822e2f992c779ec1624ab5596df078d2f81
 ncurses_version=6.6
 ncurses_url="https://invisible-mirror.net/archives/ncurses/ncurses-$ncurses_version.tar.gz"
@@ -55,13 +59,19 @@ tar -xf "$zsh_archive" -C "$work"
 tar -xf "$ncurses_archive" -C "$work"
 source="$work/zsh-$zsh_version"
 term_source="$work/ncurses-$ncurses_version"
+patches=("$recipe/patches/zsh-5.9.2-split-tty.patch" "$recipe/patches/zsh-5.9.2-script-interpreter.patch"
+  "$recipe/patches/zsh-5.9.2-installed-command.patch" "$recipe/patches/zsh-5.9.2-bookmarks.patch")
+for source_patch in "${patches[@]}"; do
+  patch -d "$source" -p1 < "$source_patch"
+done
+cp "$recipe/zsh-bookmarks.zsh" "$source/Src/ashell-bookmarks.zsh"
 
 [[ $overlay_commit == "$(<"$recipe/process-overlay-version")" ]]
 export ASHELL_SOURCE
 ASHELL_SOURCE=$(git -C "$overlay" rev-parse --show-toplevel)
 source "$recipe/wasi-env.sh" "$work" || exit
 overlay_source=$ASHELL_WASI_OVERLAY
-cc=("$CC" --target=wasm32-unknown-wasip1)
+cc=("$CC" --target=wasm32-wasip1 --sysroot="$WASI_SDK_PATH/share/wasi-sysroot")
 flags=("${ashell_wasi_cppflags[@]}")
 objects=()
 for input in "${ashell_wasi_process_sources[@]}" "${ashell_wasi_fork_sources[@]}" "$overlay_source"/{mktemp,tty,open-null}.c; do
@@ -103,7 +113,7 @@ ac_cv_func_getrusage=no CPPFLAGS="$CPPFLAGS -I$work/terminal/include" CFLAGS="$C
 make -k -j2 CPP="$CC -E ${flags[*]}" > make.log 2>&1 || { grep -E 'error:|Error|undefined symbol' make.log >&2; exit 1; }
 
 # ZLE registers invalidate_list(void) as a Hookfn taking two arguments.
-# Normalize C function-pointer casts before Asyncify without patching Zsh.
+# Normalize C function-pointer casts before Asyncify for the ZLE hooks.
 # Binaryen 133 cannot Asyncify try_table. Convert legacy EH only afterward.
 "$wasm_opt" Src/zsh -O2 --fpcast-emu --asyncify --pass-arg=asyncify-imports@ashell_v1.process_fork \
   --emit-exnref -o "$work/zsh.asyncified.wasm"
@@ -122,11 +132,12 @@ cp "$recipe/GPL-2.0.txt" "$share/GPL-2.0.txt"
 printf '%s  %s\n' edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6 "$share/GPL-2.0.txt" | shasum -a 256 -c -
 cp "$source/LICENCE" "$share/LICENCE.zsh"
 cp "$term_source/COPYING" "$share/COPYING.ncurses"
-mkdir -p "$catalog/sources"
+mkdir -p "$catalog/sources/patches"
+cp "${patches[@]}" "$catalog/sources/patches/"
 git -c tar.umask=0002 -C "$ASHELL_SOURCE" archive --format=tar "$overlay_commit" LICENSE wasm-process > "$catalog/sources/ashell-overlay.tar"
 tar -xOf "$catalog/sources/ashell-overlay.tar" LICENSE > "$share/LICENSE.ashell"
 cp "$share/"{LICENCE.zsh,COPYING.ncurses,LICENSE.ashell,GPL-2.0.txt} "$catalog/sources/"
-cp "$recipe/"{zsh.sh,zsh-launcher.sh,wasi-env.sh,permissions.c,root.c,process-overlay-version} "$catalog/sources/"
+cp "$recipe/"{zsh.sh,zsh-launcher.sh,zsh-bookmarks.zsh,wasi-env.sh,permissions.c,root.c,process-overlay-version} "$catalog/sources/"
 launcher_sha=$(shasum -a 256 "$recipe/zsh-launcher.sh" | awk '{print $1}')
 jq -n --arg version "$zsh_version" --arg url "$zsh_url" --arg sha "$zsh_sha" \
   --arg nversion "$ncurses_version" --arg nurl "$ncurses_url" --arg nsha "$ncurses_sha" --arg overlay "$overlay_commit" \

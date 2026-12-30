@@ -6,13 +6,15 @@ Use a build with [WasmKitCommand #17](https://github.com/holzschu/WasmKitCommand
 
 ## Build on Apple Silicon
 
-Install Xcode command line tools, Homebrew coreutils, WASI SDK 34, Binaryen 133, wasm-tools and Rust 1.96.1 through rustup. Set `WASI_SDK_PATH` to the SDK and `ASHELL_SOURCE` to a [pinned upstream a-Shell checkout](../rust-pkg/README.md#set-up-once). Use a new absolute directory without spaces.
+Install Xcode command line tools, WASI SDK 34, Binaryen 133, wasm-tools and Rust 1.96.1 through rustup. Install Homebrew coreutils if your macOS does not provide `sha256sum`. Set `WASI_SDK_PATH` to the SDK and `ASHELL_SOURCE` to a [pinned upstream a-Shell checkout](../rust-pkg/README.md#set-up-once). Use a new absolute directory without spaces.
 
 ```sh
 out="$HOME/build/perl-xs"
 mkdir -p "$(dirname "$out")"
 bash perl-xs/build.sh "$out"
 ```
+
+The recipe selects the native compiler and uses `WASI_SDK_PATH` for the WebAssembly build. You can leave `CC`, `CPPFLAGS` and `CFLAGS` out of your build environment. On failure it names the build stage and shows the end of its log when one is available.
 
 The optional second argument is a directory of cached downloads. The recipe checks the SHA-256 digests of [wasi-perl v0.1.0](https://github.com/ClayGendron/wasi-perl/releases/tag/v0.1.0) and its matching wheel. Its pinned source manifest supplies checksums for Perl and both CPAN archives. The wheel supplies library files. The build compiles Perl from source, replaces the static registrations of the two examples with the dlopen backend, runs Asyncify on the interpreter and applies the shared indexed fork profile.
 

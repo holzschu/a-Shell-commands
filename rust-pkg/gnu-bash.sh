@@ -44,16 +44,22 @@ fi
 printf '%s  %s\n' "$source_digest" "$archive" | shasum -a 256 -c
 tar -xzf "$archive" -C "$run"
 source="$run/bash-$version"
-registered_patch="$recipe_dir/patches/bash-$version-registered-command.patch"
-patch -d "$source" -p1 < "$registered_patch"
+patches=("$recipe_dir/patches/bash-$version-bookmarks.patch"
+  "$recipe_dir/patches/bash-$version-registered-command.patch"
+  "$recipe_dir/patches/bash-$version-installed-command.patch"
+  "$recipe_dir/patches/bash-$version-wasi-readline.patch")
+for source_patch in "${patches[@]}"; do
+  patch -d "$source" -p1 < "$source_patch"
+done
 export LC_ALL=C SOURCE_DATE_EPOCH=0
 
-cc=$CC
+cc=("$CC" --target=wasm32-wasip1 --sysroot="$WASI_SDK_PATH/share/wasi-sysroot")
+export CC="${cc[*]}"
 link_flags=("${ashell_wasi_process_ldflags[@]}" "${ashell_wasi_fork_ldflags[@]}")
 objects=()
 for input in "${ashell_wasi_process_sources[@]}" "${ashell_wasi_fork_sources[@]}" "$overlay"/{mktemp,tty}.c; do
   object="$run/$(basename "$input" .c).o"
-  "$cc" "${ashell_wasi_cppflags[@]}" -O2 -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN \
+  "${cc[@]}" "${ashell_wasi_cppflags[@]}" -O2 -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN \
     -DASHELL_WASI_SIGNAL_SAFEPOINTS -c "$input" -o "$object"
   objects+=("$object")
 done
@@ -62,19 +68,19 @@ if ! "$sdk/bin/llvm-nm" --defined-only "$run/libashell-process.a" | grep -E ' T 
   printf '%s\n' 'The pinned overlay must provide directed-signal safepoints.' >&2
   exit 1
 fi
-"$cc" -O2 -std=c17 -Wall -Wextra -Werror -c "$recipe_dir/wasi-main-envp.c" -o "$run/wasi-main-envp.o"
+"${cc[@]}" -O2 -std=c17 -Wall -Wextra -Werror -c "$recipe_dir/wasi-main-envp.c" -o "$run/wasi-main-envp.o"
 
 mkdir "$run/build"
 cd "$run/build"
 # SDK 34 implements allocating getcwd and plain SJLJ, not POSIX sigsetjmp.
 # Configure cannot run those probes during cross-compilation.
 bash_cv_getcwd_malloc=yes bash_cv_func_sigsetjmp=missing \
-  CC_FOR_BUILD=cc \
+  CC_FOR_BUILD="clang -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" \
   CFLAGS="-O2 -g0 -std=gnu17 -ffile-prefix-map=$run=/build -mllvm -wasm-enable-sjlj -fsanitize-coverage=trace-pc" \
   LDFLAGS="${link_flags[*]}" \
   LIBS="$run/libashell-process.a $LIBS -lsetjmp" \
   "$source/configure" --build="$(bash "$source/support/config.guess")" --host="$ASHELL_WASI_HOST" \
-  --disable-nls --enable-job-control --disable-readline --disable-net-redirections \
+  --disable-nls --enable-job-control --enable-readline --disable-net-redirections \
   --disable-process-substitution --disable-coprocesses --without-bash-malloc
 # These upstream fallback branches omit headers used by the code they compile.
 make -C lib/sh ADDON_CFLAGS="-include $PWD/config.h -include bashintl.h -include error.h" netopen.o
@@ -82,7 +88,8 @@ make -C lib/sh ADDON_CFLAGS='-include errno.h' winsize.o
 make -j2 LDFLAGS="${link_flags[*]} $run/wasi-main-envp.o" bash
 
 # Asyncify without optimization can exceed WasmKit's interpreter frame limit.
-"$wasm_opt" bash -O2 --all-features --disable-compact-imports --asyncify \
+# Binaryen can introduce SIMD instructions that the fork profile rejects.
+"$wasm_opt" bash -O2 --all-features --disable-simd --disable-relaxed-simd --disable-compact-imports --asyncify \
   --pass-arg=asyncify-imports@ashell_v1.process_fork --translate-to-exnref -o "$run/bash.async.wasm"
 CARGO_TARGET_DIR="$work/fork-profile-target" rustup run "$rust_toolchain" cargo run --locked --release \
   --manifest-path "$recipe_dir/fork-profile/Cargo.toml" -- --standard-eh "$run/bash.async.wasm" "$run/bash.wasm"
@@ -90,13 +97,15 @@ CARGO_TARGET_DIR="$work/fork-profile-target" rustup run "$rust_toolchain" cargo 
 # Compare with a fresh extraction, then ship the exact release and build inputs.
 mkdir -p "$run/pristine" "$catalog/sources"
 tar -xzf "$archive" -C "$run/pristine"
-patch -d "$run/pristine/bash-$version" -p1 < "$registered_patch"
+for source_patch in "${patches[@]}"; do
+  patch -d "$run/pristine/bash-$version" -p1 < "$source_patch"
+done
 diff -qr "$source" "$run/pristine/bash-$version"
 sources="$catalog/sources"
-cp "$archive" "$source/COPYING" "$recipe_dir/gnu-bash.sh" "$recipe_dir/wasi-main-envp.c" \
+cp "$archive" "$source/COPYING" "$recipe_dir/gnu-bash.sh" "$recipe_dir/bash-launcher.sh" "$recipe_dir/wasi-main-envp.c" \
   "$recipe_dir/"{build.py,wasi-env.sh,root.c,permissions.c,process-overlay-version,rust-toolchain-version} "$sources/"
 mkdir -p "$sources/fork-profile/src" "$sources/patches"
-cp "$registered_patch" "$sources/patches/"
+cp "${patches[@]}" "$sources/patches/"
 cp "$recipe_dir/fork-profile/"{Cargo.toml,Cargo.lock,LICENSE} "$sources/fork-profile/"
 cp "$recipe_dir/fork-profile/src/main.rs" "$sources/fork-profile/src/"
 cp "$run/ashell-overlay.tar" "$sources/"
@@ -104,5 +113,5 @@ jq -n --arg version "$version" --arg source_url "$source_url" --arg archive_sha2
   --arg overlay_commit "$overlay_commit" --arg overlay_url "https://github.com/holzschu/a-shell/tree/$overlay_commit/wasm-process" \
   '{source:"GNU Bash",version:$version,source_url:$source_url,archive_sha256:$archive_sha256,overlay_commit:$overlay_commit,overlay_url:$overlay_url,wasi_sdk:34,binaryen:133,fork_profile:"standard-eh"}' \
   > "$run/provenance.json"
-uv run "$recipe_dir/build.py" pack-wasm "$run/bash.wasm" --name bash \
+uv run "$recipe_dir/build.py" pack-wasm "$run/bash.wasm" --name bash --launcher "$recipe_dir/bash-launcher.sh" \
   --source "$catalog" --provenance "$run/provenance.json"

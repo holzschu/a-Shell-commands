@@ -64,7 +64,29 @@ echo 'PASS empty directory inside another checkout gets no fetch advice'
 check_no_checkout gitfile "$work/overlay.gitfile"
 echo 'PASS Git pointer file gets no fetch advice'
 
-run_build present "$app" 0
+(
+    # A locally built SDK may lack the clang.cfg shipped in release archives.
+    sdk=$(cd "$WASI_SDK_PATH" && pwd -P)
+    export LYNX_CHECK_CLANG="$sdk/bin/clang"
+    export WASI_SDK_PATH="$work/sdk"
+    mkdir -p "$WASI_SDK_PATH/bin"
+    ln -s "$sdk"/{VERSION,share} "$WASI_SDK_PATH/"
+    ln -s "$sdk"/bin/{llvm-ar,llvm-nm,llvm-ranlib} "$WASI_SDK_PATH/bin/"
+    cat > "$WASI_SDK_PATH/bin/clang" <<'CLANG'
+#!/bin/sh
+exec "$LYNX_CHECK_CLANG" --no-default-config --target=wasm32-wasi "$@"
+CLANG
+    chmod +x "$WASI_SDK_PATH/bin/clang"
+
+    # An exported Bash function takes precedence over a compiler found on PATH.
+    # shellcheck disable=SC2329
+    clang() {
+        echo 'Unexpected unqualified clang invocation' >&2
+        return 1
+    }
+    export -f clang
+    run_build present "$app" 0
+)
 module=$(tail -n 1 "$work/present/stdout")
 test -s "$module"
 wasm-tools validate "$module"

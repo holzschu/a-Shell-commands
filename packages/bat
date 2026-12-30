@@ -3,12 +3,49 @@
 
 packagename=${0##*/}
 
-# download command:
-curl -L https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename.wasm3 -o ~/Documents/bin/$packagename.wasm3 --create-dirs --silent
-chmod +x ~/Documents/bin/$packagename.wasm3
+launcher="$HOME/Documents/bin/$packagename"
+mkdir -p "$HOME/Documents/bin" || exit 1
+stage="$launcher.install.$$"
+mkdir "$stage" || exit 1
+trap 'rm -f "$stage/receipt" "$stage/module" "$stage/command"; rmdir "$stage"' EXIT
+curl -fL https://github.com/holzschu/a-Shell-commands/releases/download/0.1/$packagename.wasm3 -o "$stage/module" --silent || exit 1
+chmod +x "$stage/module" || exit 1
+[ ! -d "$launcher.wasm3" ] || exit 1
+
+# A direct .wasm3 exec from Bash can lose relative file arguments.
+# Start WasmKit with the command's current directory instead.
+system=$(uname -r)
+if [ "${system%%.*}" -ge 25 ] && [ ! -e "$launcher" ] && [ ! -L "$launcher" ]; then
+    cat > "$stage/command" <<'EOF' || exit 1
+#!/bin/sh
+exec wasmkit "$HOME/Documents/bin/bat.wasm3" "$@"
+EOF
+    chmod 755 "$stage/command" || exit 1
+    # Keep a hard link with the pkg receipt so removing the launcher by
+    # hand is repairable and a replacement at the same path survives.
+    marker="$HOME/Documents/.pkg/.bat-launcher"
+    if [ -e "$marker" ] || [ -L "$marker" ]; then
+        # Recreate an orphaned package link from the fresh command. Do
+        # not inherit edits or permissions after bin/bat was deleted.
+        [ -f "$marker" ] && [ ! -L "$marker" ] && [ -f "$HOME/Documents/.pkg/bat" ] || exit 1
+    fi
+fi
+# Leave a usable uninstall receipt even if the manual download fails.
+receipt="$HOME/Documents/.pkg/$packagename"
+mkdir -p "$HOME/Documents/.pkg" || exit 1
+[ ! -d "$receipt" ] || exit 1
+curl -fL https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/uninstall/$packagename -o "$stage/receipt" --silent || exit 1
+[ -s "$stage/receipt" ] || exit 1
+mv -f "$stage/receipt" "$receipt" || exit 1
+mv -f "$stage/module" "$launcher.wasm3" || exit 1
+if [ -f "$stage/command" ]; then
+    mv -f "$stage/command" "$marker" || exit 1
+    if ! ln "$marker" "$launcher"; then
+        rm -f "$marker"
+        exit 1
+    fi
+fi
 # download man page
 curl -L https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/man/man1/$packagename.1 -o ~/Library/man/man1/$packagename.1 --create-dirs --silent
 # refresh man database
-mandocdb ~/Library/man
-# download uninstall information:
-curl -L https://raw.githubusercontent.com/holzschu/a-Shell-commands/master/uninstall/$packagename -o ~/Documents/.pkg/$packagename --create-dirs --silent
+mandocdb ~/Library/man || :

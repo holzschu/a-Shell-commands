@@ -1,0 +1,79 @@
+--- a/tty/pinentry-tty.c
++++ b/tty/pinentry-tty.c
+@@ -41,6 +41,7 @@
+ #include <gpg-error.h>
+
+ #include "pinentry.h"
++#include "pinentry-input.h"
+
+ #ifndef HAVE_DOSISH_SYSTEM
+ static int timed_out;
+@@ -76,7 +77,7 @@
+       n_term.c_cc[VMIN] = 1;
+       n_term.c_cc[VTIME]= 0;
+     }
+-  if ((tcsetattr(fd, TCSAFLUSH, &n_term)) == -1)
++  if ((tcsetattr(fd, TCSANOW, &n_term)) == -1)
+     return -1;
+   return 1;
+ }
+@@ -528,8 +529,21 @@
+ tty_cmd_handler (pinentry_t pinentry)
+ {
+   int rc = 0;
+-  FILE *ttyfi = stdin;
+-  FILE *ttyfo = stdout;
++  /* The protocol owns stdin and stdout. Require a live terminal for both
++     the inherited input and the prompt, before displaying anything. */
++  int input = pinentry_input ();
++  if (input < 0 || !isatty (STDERR_FILENO))
++    return -1;
++  int copy = dup (input);
++  if (copy < 0)
++    return -1;
++  FILE *ttyfi = fdopen (copy, "r");
++  if (!ttyfi)
++    {
++      close (copy);
++      return -1;
++    }
++  FILE *ttyfo = stderr;
+   int saved_errno = 0;
+
+ #ifndef HAVE_DOSISH_SYSTEM
+@@ -547,22 +561,6 @@
+       alarm (pinentry->timeout);
+     }
+ #endif
+-
+-  if (pinentry->ttyname)
+-    {
+-      ttyfi = fopen (pinentry->ttyname, "r");
+-      if (!ttyfi)
+-        return -1;
+-
+-      ttyfo = fopen (pinentry->ttyname, "w");
+-      if (!ttyfo)
+-        {
+-          saved_errno = errno;
+-          fclose (ttyfi);
+-          errno = saved_errno;
+-          return -1;
+-        }
+-    }
+
+   if (terminal_save (fileno (ttyfi)) < 0)
+     rc = -1;
+@@ -586,11 +584,7 @@
+         }
+     }
+
+-  if (pinentry->ttyname)
+-    {
+-      fclose (ttyfi);
+-      fclose (ttyfo);
+-    }
++  fclose (ttyfi);
+
+   if (saved_errno)
+     errno = saved_errno;

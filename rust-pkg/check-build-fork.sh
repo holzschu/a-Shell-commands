@@ -20,6 +20,11 @@ cc -std=c17 "$here/fork-profile/pipe.c" -o "$work/pipe"
 cp "$here/fork-profile/pipe.c" "$work/@pipe.c"
 if bash "$here/build-fork.sh" "$work/bad.wasm" "$work/@pipe.c" 2>"$work/error"; then exit 1; fi
 grep -Fq 'starts with @' "$work/error"
+if WASM_OPT=wasm-tools bash "$here/build-fork.sh" "$work/wrong.wasm" "$here/fork-profile/pipe.c" 2>"$work/error"; then
+  exit 1
+fi
+grep -Fq 'wasm-opt version 133' "$work/error"
+grep -Fq "$(wasm-tools --version)" "$work/error"
 for name in first second; do
   bash "$here/build-fork.sh" "$work/$name.wasm" "$here/fork-profile/pipe.c"
   wasm-tools validate "$work/$name.wasm"
