@@ -1,0 +1,7 @@
+rule copy
+  command = if read line; then exit 91; fi && cat $in > $out && printf 'child stderr\n' >&2
+rule fail
+  command = exit 23
+build output.txt: copy input.txt
+build fails: fail
+default output.txt

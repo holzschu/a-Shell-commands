@@ -1,0 +1,72 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 demrom
+# SPDX-License-Identifier: BSD-3-Clause
+# See ../fork-profile/LICENSE in source or ../licenses/postlink/ashell.txt in the SDK.
+# Apply the a-Shell fork profile with the two SDK guests.
+set -eu
+unset CDPATH
+
+if [ "$#" -ne 2 ]; then
+  echo 'Usage: ashell-postlink RAW OUT' >&2
+  exit 2
+fi
+cwd=$(pwd -P)
+case $1 in /*) raw=$1 ;; *) raw=$cwd/$1 ;; esac
+case $2 in /*) out=$2 ;; *) out=$cwd/$2 ;; esac
+# Keep the basename separate so root and relative output paths both work.
+case $2 in ''|*/|.|..) echo "Invalid output path: $2" >&2; exit 2 ;; esac
+if [ ! -f "$raw" ]; then
+  echo "Missing raw module: $raw" >&2
+  exit 1
+fi
+if [ -e "$out" ] || [ -L "$out" ]; then
+  echo "Output already exists: $out" >&2
+  exit 1
+fi
+case $0 in
+  */*) tools=$(cd "${0%/*}/" && pwd -P) ;;
+  *) tools=$cwd ;;
+esac
+opt=$tools/wasm-opt.wasm
+indexer=$tools/ashell-fork-profile.wasm
+if [ ! -r "$opt" ] || [ ! -r "$indexer" ]; then
+  echo "Missing fork post-link tools in $tools" >&2
+  exit 1
+fi
+
+# Full provides mkdir. Create private scratch on the destination filesystem
+# so the last link can publish a complete file without replacing a winner.
+i=0
+while :; do
+  work=${out%/*}/.ashell-postlink.$$.$i
+  if (umask 077; mkdir "$work") 2>/dev/null; then
+    break
+  fi
+  i=$((i + 1))
+  if [ "$i" -eq 32 ] || { [ ! -e "$work" ] && [ ! -L "$work" ]; }; then
+    echo "Cannot create a post-link directory next to $out" >&2
+    exit 1
+  fi
+done
+# Only remove files owned by this invocation.
+async=$work/async.wasm
+indexed=$work/${work##*/}.wasm
+trap 'rm -f "$async" "$indexed"; rmdir "$work"' 0
+trap 'exit 1' HUP INT TERM
+
+wasmkit "$opt" "$raw" -O2 --asyncify --pass-arg=asyncify-imports@ashell_v1.process_fork -o "$async"
+wasmkit "$indexer" "$async" "$indexed"
+if [ ! -s "$indexed" ]; then
+  echo 'The fork indexer did not produce an output' >&2
+  exit 1
+fi
+link "$indexed" "$out"
+# The iOS link utility can interpret a directory as its destination.
+# If a directory appeared after the initial check, undo our link there.
+if [ -d "$out" ]; then
+  if [ "$out/${indexed##*/}" -ef "$indexed" ]; then
+    rm -f "$out/${indexed##*/}"
+  fi
+  echo "Output became a directory: $out" >&2
+  exit 1
+fi

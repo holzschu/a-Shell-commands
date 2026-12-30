@@ -106,7 +106,7 @@ cp "$source/COPYING" "$sources/COPYING.coreutils"
 cp "$recipe_dir/gnu-coreutils.sh" "$recipe_dir/build-fork.sh" "$recipe_dir/wasi-env.sh" "$recipe_dir/permissions.c" "$recipe_dir/root.c" "$recipe_dir/gnulib-wasi.h" "$recipe_dir/gnulib-wasi.c" \
   "$recipe_dir/rust-toolchain-version" "$recipe_dir/process-overlay-version" "$sources/"
 mkdir -p "$sources/fork-profile/src"
-cp "$recipe_dir/fork-profile/"{Cargo.toml,Cargo.lock} "$sources/fork-profile/"
+cp "$recipe_dir/fork-profile/"{Cargo.toml,Cargo.lock,LICENSE} "$sources/fork-profile/"
 cp "$recipe_dir/fork-profile/src/main.rs" "$sources/fork-profile/src/"
 git -c tar.umask=0002 -C "$overlay_repo" archive --format=tar "$overlay_commit" LICENSE wasm-process > "$sources/ashell-overlay.tar"
 

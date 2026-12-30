@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 demrom
+// SPDX-License-Identifier: BSD-3-Clause
 //! Add engine-neutral store indexes after the pinned Binaryen Asyncify pass.
 use std::{env, error::Error, fs, io::Write};
 use wasm_encoder::{ExportKind, ExportSection, Module, RawSection, SectionId};

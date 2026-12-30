@@ -1,0 +1,4 @@
+#!/bin/sh
+export MAKE_TMPDIR=.
+export MAKE="wasmkit ${0%/*}/../gnu-make.wasm SHELL=dash"
+exec wasmkit "${0%/*}/../gnu-make.wasm" SHELL=dash "$@"
