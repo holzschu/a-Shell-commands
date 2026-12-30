@@ -9,7 +9,12 @@ if [ -z "${ZDOTDIR+x}" ] && [ -f "$HOME/Documents/.zshrc" ] &&
     export ZDOTDIR="$HOME/Documents"
 fi
 image="$HOME/Documents/bin/zsh.wasm3"
-if [ ! -f "$image" ]; then image="$HOME/Documents/bin/zsh.wasm"; fi
+# pkg owns the .wasm3 payload. Manual copies may use either suffix.
+manual="$HOME/Documents/bin/zsh.wasm"
+if [ ! -f "$image" ] || { [ ! -f "$HOME/Documents/.pkg/zsh" ] &&
+    [ -f "$manual" ] && [ "$manual" -nt "$image" ]; }; then
+    image=$manual
+fi
 # The app resolves the bookmarks. Pass a snapshot, never shell source.
 ASHELL_ZSH_BOOKMARKS=$(showmarks 2>/dev/null) || ASHELL_ZSH_BOOKMARKS=
 export ASHELL_ZSH_BOOKMARKS
