@@ -3,9 +3,25 @@
 # Default uninstall file for packages:
 packagename=${0##*/}
 
+# Keep a user-supplied sd command when the installer skipped the launcher.
+launcher="$HOME/Documents/bin/sd"
+sd_link=0
+marker="$HOME/Documents/.pkg/.sd-launcher.$sd_link"
+if [ "$sd_link" != 0 ] && [ -f "$marker" ] && [ ! -L "$marker" ] &&
+    [ ! -L "$launcher" ] && [ "$launcher" -ef "$marker" ]; then
+    # Leave in-place edits in bin, detaching only the package link.
+    if diff "$marker" - >/dev/null <<'EOF'
+#!/bin/sh
+exec wasmkit "$HOME/Documents/bin/sd.wasm3" "$@"
+EOF
+    then
+        rm -f "$launcher" || exit 1
+    fi
+    rm -f "$marker" || exit 1
+fi
 # remove command
-rm ~/Documents/bin/"$packagename".wasm3
+rm "$HOME/Documents/bin/$packagename.wasm3"
 # remove man page
-rm ~/Library/man/man1/"$packagename".1
+rm "$HOME/Library/man/man1/$packagename.1"
 # refresh man database
 mandocdb ~/Library/man
