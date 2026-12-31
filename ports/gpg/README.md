@@ -2,6 +2,12 @@
 
 Install GnuPG and both helpers with one optional Wasm package. GnuPG 2.5.24 and its agent use the shared [fork build](../../rust-pkg/README.md#build-a-c-command-that-forks). The app needs a process-enabled WasmKit with indexed fork, executable lookup and image replacement. Pinentry 1.3.3 uses the spawn profile because it never forks. All three commands stay outside the app.
 
+## Check a connected OpenPGP card
+
+With the public `pkg install gpg` launcher, plain `gpg --card-status` uses the app's `openpgp-card-status` command when available. It reports the first OpenPGP application's ID, version, manufacturer ID and serial number from a reader that iOS exposes through CryptoTokenKit. The output identifies the card, so redact the application ID and serial number before sharing it.
+
+This read-only check does not start scdaemon, request a PIN or enable card-backed signing or decryption. It does not start NFC scanning. The Wasm binary itself has no smart card transport. Older apps, private catalog launchers and invocations with additional arguments such as `--with-colons` still use GnuPG directly and can report "Not supported".
+
 ## Build a private catalog
 
 Use an Apple Silicon Mac with `yat2m` from libgpg-error, WASI SDK 34, Binaryen 133, wasm-tools, pkg-config, jq, uv and the Rust toolchain pinned in `rust-pkg/rust-toolchain-version`. Follow the linked setup to fetch the pinned overlay. Use absolute paths without spaces.
