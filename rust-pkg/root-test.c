@@ -44,6 +44,14 @@ int main(int argc, char **argv) {
     char *args[] = {"/image", NULL};
     struct stat status;
     pid_t child;
+    if (!strcmp(argv[1], "script")) {
+        char *script[] = {"/Library/bin/entry", "two words", NULL};
+        int error = posix_spawn(&child, script[0], NULL, NULL, script, environ);
+        if (error) errno = error;
+        CHECK(error == 0 && child == 37, "spawn installed script");
+        execve(script[0], script, environ);
+        CHECK(0, "exec installed script");
+    }
     int check_legacy_cwd = strcmp(argv[1], "legacy-cwd") == 0;
     if (check_legacy_cwd || strcmp(argv[1], "legacy") == 0) {
         char cwd[5];

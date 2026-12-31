@@ -41,5 +41,6 @@ else
   run legacy-cwd
   run tagged
   run root-only
+  run script
   run error
 fi
