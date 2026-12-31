@@ -11,7 +11,7 @@ const cwd = 2147483647;
 const badf = 8, io = 29, nameTooLong = 37, noent = 44, noexec = 45, notdir = 54, range = 68, notcapable = 76;
 const directory = 3, regular = 4;
 const legacy = mode === 'legacy' || mode === 'legacy-cwd';
-const tagged = mode === 'tagged' || mode === 'root-only';
+const tagged = mode === 'tagged' || mode === 'root-only' || mode === 'script';
 const replaced = new Set();
 let marker;
 let current = '';
@@ -51,7 +51,7 @@ function lookup(fd, path) {
     }
     const name = components.join("/");
     if (['', 'sub', 'before/sub', 'lost', 'd'.repeat(160)].includes(name)) return { name, type: directory };
-    if (['marker', 'before/marker', 'after/marker', 'sub/marker', 'sub/nested/marker', 'image', 'bad-image'].includes(name)) return { name, type: regular };
+    if (['marker', 'before/marker', 'after/marker', 'sub/marker', 'sub/nested/marker', 'image', 'bad-image', 'Library/bin/entry'].includes(name)) return { name, type: regular };
     return { error: noent };
 }
 
@@ -113,6 +113,7 @@ instance = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(modul
         },
     },
     ashell_v1: {
+        process_control: () => -58, // No optional process controls (ENOTSUP).
         process_has_root: () => mode === 'error' ? -io : Number(tagged),
         process_has_cwd: () => Number(pinned),
         process_getcwd(out, capacity) {
@@ -171,7 +172,18 @@ instance = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(modul
             execs++;
             wasi.wasiImport.proc_exit(42);
         },
-        process_spawn: () => -noent, // No signed command-table entry.
+        process_spawn(ptr, len, args, argc, env, envc, actions, count, flags, out) {
+            if (mode !== 'script' || decode(ptr, len) !== '/Library/bin/entry') return -noent;
+            assert.equal(argc, 2);
+            assert.equal(decode(view().getUint32(args + 8, true), view().getUint32(args + 12, true)), 'two words');
+            if (flags === 0) {
+                put(out, 37);
+                return 0;
+            }
+            assert.equal(flags, 4); // ASHELL_SPAWN_FORK_EXEC
+            execs++;
+            wasi.wasiImport.proc_exit(42);
+        },
     },
 });
 const status = wasi.start(instance);
